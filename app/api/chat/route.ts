@@ -64,9 +64,10 @@ function readAnswer(answer: string): { reply: string; scope: Scope | null } {
     try {
       const parsed: unknown = JSON.parse(block.split('</SCOPE_UPDATE>')[0]);
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) scope = parsed as Scope;
-    } catch (error) {
+    } catch {
       // The reply is still useful. The next answer brings a new sheet.
-      console.error('The sales agent returned an unreadable job sheet.', error);
+      // The error itself quotes the text of the chat, which doesn't belong in a log.
+      console.error('The sales agent returned an unreadable job sheet.');
     }
   }
   return { reply: reply.trim(), scope };
@@ -129,7 +130,7 @@ async function handleChat(req: NextRequest) {
 
   let ready = scope?.ready_to_quote === true;
   if (ready && !isAvailable(scope?.service_track)) {
-    console.error(`Refused a quote for an unavailable service: ${scope?.service_track}`);
+    console.error('Refused a quote for an unavailable service.');
     reply = "That service isn't available yet. I can make a landing page for you if that helps.";
     scope = null;
     ready = false;
@@ -208,7 +209,11 @@ async function handleChat(req: NextRequest) {
     { project_id: project.id, sender_role: 'client', content: message, created_at: new Date(now).toISOString() },
     { project_id: project.id, sender_role: 'sales_agent', content: reply, created_at: new Date(now + 1).toISOString() },
   ]);
-  if (messageError) throw messageError;
+  if (messageError) {
+    // The client has no access to a new project yet, so sending again would leave this one behind.
+    if (!existing) await supabase.from('projects').delete().eq('id', project.id);
+    throw messageError;
+  }
 
   const res = NextResponse.json({ projectId: project.id, reply, sheet });
   grantProjectAccess(res, project);

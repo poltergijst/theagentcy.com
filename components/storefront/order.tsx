@@ -29,19 +29,22 @@ const EMPTY: Sheet = {
 };
 const BUTTON = "cursor-pointer rounded-md bg-ink px-5 font-semibold text-white disabled:cursor-wait disabled:opacity-60";
 
+const KEEP_JOB_MS = 90 * 24 * 60 * 60 * 1000;
+
 // Private browsing can block storage. The chat then still works, but isn't kept.
 const store = (id: string | null) => {
   try {
-    if (id) localStorage.setItem(STORED_JOB, id);
+    if (id) localStorage.setItem(STORED_JOB, JSON.stringify({ id, until: Date.now() + KEEP_JOB_MS }));
     else localStorage.removeItem(STORED_JOB);
   } catch {}
 };
-const stored = () => {
+const stored = (): string | null => {
   try {
-    return localStorage.getItem(STORED_JOB);
-  } catch {
-    return null;
-  }
+    const job = JSON.parse(localStorage.getItem(STORED_JOB) ?? "null");
+    if (typeof job?.id === "string" && job.until > Date.now()) return job.id;
+  } catch {}
+  store(null);
+  return null;
 };
 
 export function Order() {

@@ -29,12 +29,14 @@ async function read<T>(res: Response, action: string): Promise<T> {
   return res.json();
 }
 
+// Without dashes, because Netlify puts a deploy number in front and a domain label has at most 63 characters.
+const siteName = (projectId: string) => `s-${projectId.replaceAll('-', '')}`;
+
 /** Finds the site of this project, or creates it in the team for client sites. */
 async function siteId(projectId: string): Promise<string> {
   const team = process.env.NETLIFY_SITES_TEAM_SLUG;
   if (!team) throw new Error('NETLIFY_SITES_TEAM_SLUG is missing.');
-  // Without dashes, because Netlify puts a deploy number in front and a domain label has at most 63 characters.
-  const name = `s-${projectId.replaceAll('-', '')}`;
+  const name = siteName(projectId);
   const found = await netlify('GET', `sites/${name}.netlify.app`);
   const site =
     found.status === 404
@@ -72,4 +74,10 @@ export async function deployPreview(projectId: string, files: SiteFile[]): Promi
   }
   if (!deploy.deploy_ssl_url) throw new Error('Netlify returned no address for the draft.');
   return deploy.deploy_ssl_url;
+}
+
+/** Removes the site of a project with all its previews. A site that is already gone is fine. */
+export async function deleteSite(projectId: string): Promise<void> {
+  const res = await netlify('DELETE', `sites/${siteName(projectId)}.netlify.app`);
+  if (!res.ok && res.status !== 404) throw new Error(`Netlify answered ${res.status} to: delete site.`);
 }

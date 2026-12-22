@@ -1,6 +1,7 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { toPortalView } from '@/lib/portal-view';
-import { authorizeProject, triggerWorker } from '@/lib/project-access';
+import { authorizeProject, grantProjectAccess, triggerWorker } from '@/lib/project-access';
+import { OPEN_STATUSES } from '@/lib/quote';
 import { isStuck } from '@/lib/stuck-tasks';
 import { getSupabase } from '@/lib/supabase';
 
@@ -60,7 +61,7 @@ export async function GET(
       after(() => triggerWorker(project));
     }
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       toPortalView({
         project,
         tasks: tasks.data,
@@ -71,6 +72,9 @@ export async function GET(
       }),
       { headers: { 'Cache-Control': 'no-store' } }
     );
+    // An order gives longer access than a chat.
+    if (!OPEN_STATUSES.includes(project.status)) grantProjectAccess(res, project);
+    return res;
   } catch (error) {
     console.error('Unable to load the portal.', error);
     return NextResponse.json({ error: 'Unable to load project data.' }, { status: 500 });

@@ -1,9 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
+import { OPEN_STATUSES } from '@/lib/quote';
+import { RETENTION } from '@/lib/retention-settings';
 import { getSupabase } from '@/lib/supabase';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const NINETY_DAYS = 60 * 60 * 24 * 90;
+const DAY = 60 * 60 * 24;
 
 const cookieName = (projectId: string) => `agentcy_project_${projectId}`;
 
@@ -38,14 +40,15 @@ export async function authorizeProject(req: NextRequest, projectId: unknown) {
 
 export function grantProjectAccess(
   res: NextResponse,
-  project: { id: string; access_token: string }
+  project: { id: string; access_token: string; status: string }
 ) {
   res.cookies.set(cookieName(project.id), project.access_token, {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: NINETY_DAYS,
+    // Someone who hasn't ordered keeps access as long as we keep the chat.
+    maxAge: (OPEN_STATUSES.includes(project.status) ? RETENTION.unpaidDays : 90) * DAY,
   });
 }
 

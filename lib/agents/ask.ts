@@ -13,7 +13,13 @@ export async function askForJson(prompt: string): Promise<Record<string, unknown
     config: { responseMimeType: 'application/json' },
   });
   if (!res.text) throw new Error('The agent returned an empty response.');
-  const value: unknown = JSON.parse(res.text);
+  let value: unknown;
+  try {
+    value = JSON.parse(res.text);
+  } catch {
+    // The original error quotes the answer, which can hold client data. Errors end up in a log.
+    throw new Error('The agent did not return valid JSON.');
+  }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('The agent did not return a JSON object.');
   }

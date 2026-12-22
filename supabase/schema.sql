@@ -182,3 +182,26 @@ alter table payment_events drop constraint if exists payment_events_outcome_chec
 alter table payment_events add constraint payment_events_outcome_check check (outcome in (
   'received', 'started', 'already_started', 'mismatch', 'processing', 'failed', 'refunded'
 ));
+
+-- Deleting old data. The proof of what was agreed stays when a project is deleted.
+alter table projects add column if not exists ended_at timestamp with time zone;
+alter table projects add column if not exists hosting_ends_at timestamp with time zone;
+-- Set to true during a dispute, so that nothing of this project is deleted.
+alter table projects add column if not exists on_hold boolean not null default false;
+
+alter table scope_acceptances drop constraint if exists scope_acceptances_project_id_fkey;
+alter table site_acceptances drop constraint if exists site_acceptances_project_id_fkey;
+alter table scope_acceptances add column if not exists delete_after timestamp with time zone;
+alter table site_acceptances add column if not exists delete_after timestamp with time zone;
+grant delete, update (delete_after) on scope_acceptances to service_role;
+grant delete, update (delete_after) on site_acceptances to service_role;
+
+-- One row per run, with numbers only.
+create table if not exists retention_runs (
+  id uuid primary key default gen_random_uuid(),
+  ran_at timestamp with time zone not null default now(),
+  deleted boolean not null,
+  counts jsonb not null
+);
+alter table retention_runs enable row level security;
+grant select, insert on retention_runs to service_role;
