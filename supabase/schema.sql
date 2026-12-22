@@ -137,10 +137,6 @@ grant select, insert on scope_acceptances to service_role;
 -- Change rounds and acceptance of the finished page.
 alter table projects add column if not exists change_rounds integer not null default 0;
 alter table projects add column if not exists review_started_at timestamp with time zone;
-alter table projects drop constraint if exists projects_status_check;
-alter table projects add constraint projects_status_check check (status in (
-  'discovery', 'quoted', 'awaiting_payment', 'in_progress', 'qa_review', 'client_review', 'accepted', 'completed'
-));
 
 -- Every version of a site that passed the checks.
 create table if not exists site_versions (
