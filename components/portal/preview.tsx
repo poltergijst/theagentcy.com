@@ -1,9 +1,30 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-export function Preview({ url }: { url: string }) {
+type PreviewProps = { projectId: string; url: string; onRestored: () => Promise<void> };
+
+export function Preview({ projectId, url, onRestored }: PreviewProps) {
   const [phone, setPhone] = useState(false);
+
+  // The host may have deleted an old preview. The server then publishes our own copy again.
+  useEffect(() => {
+    let active = true;
+    fetch("/api/review", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectId, action: "preview" }),
+    })
+      .then((response) => response.json())
+      .then((result) => {
+        if (active && result.status === "restored") return onRestored();
+      })
+      .catch(() => {}); // The preview itself may still work.
+    return () => {
+      active = false;
+    };
+  }, [projectId, url, onRestored]);
+
   const button = (label: string, value: boolean) => (
     <button
       type="button"

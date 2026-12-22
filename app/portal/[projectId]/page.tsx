@@ -207,7 +207,7 @@ function Job({ params }: PortalProps) {
             )}
           </section>
 
-          {view.previewUrl && <Preview url={view.previewUrl} />}
+          {view.previewUrl && <Preview projectId={projectId} url={view.previewUrl} onRestored={refresh} />}
           {view.steps.length > 0 && <Steps steps={view.steps} />}
 
           {view.updates.length > 0 && (

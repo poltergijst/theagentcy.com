@@ -4,10 +4,11 @@ import { MAX_MESSAGE_LENGTH, changesBlockedUntil } from '@/lib/chat-limits';
 import { PROMISES } from '@/lib/offer';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
+import { restorePreview } from '@/lib/site/restore';
 import { queueRebuild, type ChangeItem } from '@/lib/site/steps';
 import { getSupabase } from '@/lib/supabase';
 
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 type Project = NonNullable<Awaited<ReturnType<typeof authorizeProject>>>;
 
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
         return await askForChanges(project, body.request);
       case 'start':
         return await startOpenRequest(project, body.requestId);
+      case 'preview':
+        return await checkPreview(project);
       case 'resume':
         return await resume(project);
       default:
@@ -159,6 +162,14 @@ async function startRound(project: Project, requestId: string) {
   );
   after(() => triggerWorker(project));
   return NextResponse.json({ status: 'started' });
+}
+
+/** The portal asks this once when it shows a preview. */
+async function checkPreview(project: Project) {
+  const shown = ['client_review', 'accepted', 'completed'].includes(project.status);
+  if (!shown || !project.preview_url) return moved();
+  const restored = await restorePreview(project.id, project.change_rounds + 1, project.preview_url);
+  return NextResponse.json({ status: restored ? 'restored' : 'ok' });
 }
 
 async function resume(project: Project) {
