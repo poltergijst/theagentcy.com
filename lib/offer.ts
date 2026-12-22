@@ -19,7 +19,7 @@ export const PROMISES = {
   terms: null as { version: string; url: string } | null,
   // The plan is to include 12 months of hosting. Add it here once a lawyer has confirmed the terms of the host.
   included: ['One page, one language, up to 7 sections', 'Text written for you', 'Title and description for search engines', 'Two rounds of changes'],
-  excluded: ['A domain name', 'A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
+  excluded: ['Your own logo and photos', 'A domain name', 'A contact form, only a contact link', 'A web shop, sign-in or database', 'Invented reviews, customers or figures'],
 };
 
 /** The right to stop, in words. Empty when it's switched off. */
@@ -27,6 +27,9 @@ export const REFUND_NOTE =
   PROMISES.refundAfterWorkingDays === null
     ? ''
     : `If you have no preview after ${PROMISES.refundAfterWorkingDays} working days, you can stop and get your whole deposit back.`;
+
+/** The update that records a refund. Its date is the date of the refund. */
+export const REFUNDED = 'We refunded your deposit in full, so this job has ended. It can take up to 10 working days before your bank shows it.';
 
 // What we sell. To switch a service on or off, change `available`.
 export const SERVICES = {

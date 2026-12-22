@@ -198,8 +198,9 @@ export function Order() {
       <div className="flex flex-wrap items-stretch gap-4">
         <section
           aria-label="Chat with the sales agent"
-          className={`flex min-w-0 flex-[999_1_540px] flex-col rounded-[3px] bg-white max-md:basis-full ${
-            sheet.quoteId ? "self-start" : ""
+          className={`flex min-w-0 flex-col rounded-[3px] bg-white max-md:basis-full ${
+            // Once there is something to accept, the job sheet is what matters, so it gets the wide column.
+            sheet.quoteId ? "flex-[1_1_300px] self-start" : "flex-[999_1_540px]"
           }`}
         >
           <div className="flex flex-wrap justify-between gap-x-4 border-b-[1.5px] border-line px-5 py-3.5">
@@ -240,7 +241,12 @@ export function Order() {
             )}
             {sending && <div className="text-quiet">The sales agent is reading your message.</div>}
             {trouble && (
-              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[3px] bg-turn px-4.5 py-4">
+              <div
+                role="alert"
+                className={`flex flex-wrap items-center justify-between gap-3 rounded-[3px] px-4.5 py-4 ${
+                  trouble.kind === "limit" ? "border-[1.5px] border-ink" : "bg-turn"
+                }`}
+              >
                 {trouble.kind === "unsent" && (
                   <>
                     <div className="flex-[1_1_260px]">
@@ -268,7 +274,7 @@ export function Order() {
             {sheet.quoteId && (
               <a
                 href="#sheet"
-                className="self-start rounded-md bg-sheet px-4.5 leading-12 font-bold"
+                className="self-start rounded-md bg-sheet px-4.5 leading-12 font-bold min-[1081px]:hidden"
               >
                 Read your job sheet
               </a>

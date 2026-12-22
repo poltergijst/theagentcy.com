@@ -6,10 +6,11 @@ import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { AccessForm } from "@/components/access-form";
 import { Answer } from "@/components/portal/answer";
 import { day, money, when } from "@/components/format";
-import { JobSheet } from "@/components/portal/job-sheet";
+import { JobSheet, due } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
 import { Refund } from "@/components/portal/refund";
 import { Steps } from "@/components/portal/steps";
+import { PROMISES } from "@/lib/offer";
 import type { PortalView } from "@/lib/portal-view";
 
 const POLL_MS = 5000;
@@ -48,6 +49,14 @@ const refundRight = (view: PortalView) =>
     : "";
 
 function headline(view: PortalView, backFromStripe: boolean): [string, string] {
+  if (view.canAskRefund) {
+    return [
+      "You can get your deposit back",
+      `It's more than ${PROMISES.refundAfterWorkingDays} working days after your deposit, and there's no preview yet. ${
+        view.stage === "stopped" ? "We couldn't finish your page automatically, so we're checking it by hand." : "We're still working on it."
+      } You can keep waiting, or stop and get your whole deposit back.`,
+    ];
+  }
   switch (view.stage) {
     case "unpaid":
       if (view.payment === "mismatch") {
@@ -115,7 +124,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
     case "accepted":
       return [
         "You accepted the page",
-        `Next is the second half of ${money(view.balanceCents, view.currency)}. You can't pay it yet, and you don't need to do anything now. The payment link will appear on this page. Until then your page stays a preview for people who have the link.`,
+        `Next is the second half of ${money(view.balanceCents, view.currency)} without VAT. You can't pay it yet, and you don't need to do anything now. The payment link will appear on this page. Until then your page stays a preview for people who have the link.`,
       ];
     case "done":
       return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
@@ -127,16 +136,24 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
     case "refund":
       return [
         "We got your refund request",
-        `We've stopped the work. We check your request and send your whole deposit back${view.refundDueAt ? ` by ${day(view.refundDueAt)}` : ""}. This page shows when that's done.`,
+        "We've stopped the work, and you don't need to do anything.",
       ];
     case "ended":
       return view.refunded
-        ? [
-            "Your deposit is refunded",
-            `We sent your ${money(view.depositCents, view.currency)} back, and this job has ended. It can take up to 10 working days before you see it on your account. You don't need to do anything.`,
-          ]
+        ? ["Your deposit is refunded", "This job has ended, and you don't need to do anything."]
         : ["This job has ended", "We've stopped all work on it. You don't have to pay the second half."];
   }
+}
+
+/** Where the deposit is, once the client no longer gets a page for it. */
+function whereMoneyIs(view: PortalView) {
+  const deposit = `your whole deposit of ${money(view.depositCents, view.currency)}`;
+  const bank = "to the card or account you paid with. It can take up to 10 working days before your bank shows it.";
+  if (view.stage === "refund") {
+    return `We check your request and send ${deposit} back${view.refundDueAt ? ` by ${day(view.refundDueAt)}` : ""}, ${bank} This page shows when we've sent it.`;
+  }
+  if (view.stage !== "ended" || !view.refunded) return "";
+  return `We sent ${deposit} back${view.refundedAt ? ` on ${day(view.refundedAt)}` : ""}, ${bank} You owe us nothing.`;
 }
 
 function Job({ params }: PortalProps) {
@@ -226,7 +243,13 @@ function Job({ params }: PortalProps) {
     );
   }
 
-  const attention = ["stopped", "review", "paused", "held"].includes(view.stage) || view.payment === "mismatch";
+  // Pink only when the client can do something. A stop that needs nothing from them gets a line around it.
+  const attention = ["review", "paused"].includes(view.stage) || (view.stage === "stopped" && view.previewUrl) || view.canAskRefund;
+  const stopped = ["stopped", "held", "refund", "ended"].includes(view.stage) || view.payment === "mismatch";
+  const deciding = view.stage === "review" && !view.openRequest;
+  const target = due(view);
+  const moneyText = whereMoneyIs(view);
+  const answer = <Answer key={view.version} projectId={projectId} view={view} onChanged={answered} />;
 
   return (
     <>
@@ -238,7 +261,13 @@ function Job({ params }: PortalProps) {
       )}
       <div className="flex flex-wrap items-start gap-x-10 gap-y-8">
         <div className="flex min-w-0 flex-[999_1_540px] flex-col gap-9 max-md:basis-full">
-          <section className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
+          <section className={
+              attention
+                ? "rounded-[3px] bg-turn px-4 py-5 md:p-7"
+                : stopped
+                  ? "rounded-[3px] border-[1.5px] border-ink bg-white px-4 py-5 md:p-7"
+                  : ""
+            }>
             <div aria-live="polite">
             <h1 ref={heading} tabIndex={-1} className={`${H1} outline-none`}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
@@ -251,11 +280,32 @@ function Job({ params }: PortalProps) {
                 Go to my job sheet
               </Link>
             )}
-            {(view.stage === "review" || view.stage === "paused" || (view.stage === "stopped" && view.previewUrl)) && (
-              <Answer key={view.version} projectId={projectId} view={view} onChanged={answered} />
+            {deciding && (
+              <div className="mt-5.5 flex flex-wrap items-center gap-x-5 gap-y-2.5">
+                {view.previewUrl && (
+                  <a
+                    href={view.previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-13 items-center justify-center rounded-md bg-ink px-5.5 font-bold text-white max-md:w-full"
+                  >
+                    Open the page
+                  </a>
+                )}
+                <a href="#answer" className="inline-flex min-h-11 items-center font-semibold underline">
+                  Accept or ask for changes
+                </a>
+              </div>
             )}
+            {(view.openRequest || view.stage === "paused" || (view.stage === "stopped" && view.previewUrl)) && answer}
             {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={answered} />}
-            {(attention || view.stage === "refund") && view.contactEmail && (
+            {moneyText && (
+              <div className="mt-5.5 max-w-[600px] rounded-[3px] bg-paper px-5 py-4">
+                <h2 className="mb-1 text-lg font-bold">Where your money is</h2>
+                <p>{moneyText}</p>
+              </div>
+            )}
+            {(attention || stopped) && view.contactEmail && (
               <p className="mt-3">
                 Questions? Write to{" "}
                 <a href={`mailto:${view.contactEmail}`} className="font-semibold underline">
@@ -266,8 +316,28 @@ function Job({ params }: PortalProps) {
             )}
           </section>
 
+          {/* On a small screen the job sheet comes last, so this shows the date and leads to it. */}
+          <a
+            href="#sheet"
+            className="-mt-4 flex items-end justify-between gap-4 rounded-[3px] bg-sheet px-4 pt-2.5 pb-3 min-[984px]:hidden"
+          >
+            <span className="min-w-0">
+              <span className="block text-sm">{target.label}</span>
+              <span className="block text-[1.625rem] leading-8 font-bold [font-stretch:82%]">{target.value}</span>
+            </span>
+            <span className="flex-none leading-8 font-semibold underline">Job sheet</span>
+          </a>
+
           {view.previewUrl && <Preview projectId={projectId} url={view.previewUrl} onRestored={refresh} />}
-          {view.steps.length > 0 && <Steps steps={view.steps} />}
+          {deciding && (
+            <section id="answer" className="rounded-[3px] bg-turn px-4 py-5 md:p-7">
+              <h2 className="text-[1.625rem] leading-[1.12] font-bold tracking-[-0.02em] [font-stretch:112%]">
+                Is this the page you ordered?
+              </h2>
+              {answer}
+            </section>
+          )}
+          {view.steps.length > 0 && <Steps steps={view.steps} stage={view.stage} />}
 
           {view.updates.length > 0 && (
             <section>

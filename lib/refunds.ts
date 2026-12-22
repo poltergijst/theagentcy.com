@@ -1,10 +1,9 @@
 import type Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
+import { REFUNDED } from '@/lib/offer';
 import { isProjectId } from '@/lib/project-id';
 import { takeOffline } from '@/lib/site/offline';
 import { getSupabase } from '@/lib/supabase';
-
-const REFUNDED = "We refunded your deposit in full, so this job has ended. It can take up to 10 working days before your bank shows it.";
 
 /** Finds the checkout that this payment belongs to. Null when it isn't one of ours. */
 export async function findCheckout(stripe: Stripe, payment: string | { id: string } | null) {

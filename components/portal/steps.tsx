@@ -1,9 +1,12 @@
 import { Mark } from "@/components/portal/mark";
 import type { Mark as MarkName, PortalView } from "@/lib/portal-view";
 
-const WORDS: Record<MarkName, string> = { done: "Done", now: "Busy now", stop: "Not passed", wait: "Waiting" };
+function word(mark: MarkName, stage: PortalView["stage"]) {
+  if (mark === "stop") return stage === "held" ? "On hold" : stage === "refund" ? "Stopped" : "Not passed";
+  return { done: "Done", now: "Busy now", wait: "Waiting" }[mark];
+}
 
-export function Steps({ steps }: { steps: PortalView["steps"] }) {
+export function Steps({ steps, stage }: Pick<PortalView, "steps" | "stage">) {
   return (
     <section className="rounded-[3px] bg-white">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-b-[1.5px] border-ink px-5 py-3.5">
@@ -16,7 +19,7 @@ export function Steps({ steps }: { steps: PortalView["steps"] }) {
         {steps.map((step) => (
           <li
             key={step.id}
-            className={`border-b-[1.5px] border-line px-5 py-4 ${step.mark === "stop" ? "bg-turn" : ""}`}
+            className="border-b-[1.5px] border-line px-5 py-4"
           >
             <div className="flex items-start gap-3.5">
               <Mark name={step.mark} />
@@ -25,7 +28,7 @@ export function Steps({ steps }: { steps: PortalView["steps"] }) {
                   <h3 className="text-[1.0625rem] font-semibold">{step.title}</h3>
                   {step.who && <div className="text-quiet">{step.who}</div>}
                 </div>
-                <div className="font-semibold">{WORDS[step.mark]}</div>
+                <div className="font-semibold">{word(step.mark, stage)}</div>
               </div>
             </div>
             {step.text && (

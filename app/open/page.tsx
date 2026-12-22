@@ -62,9 +62,17 @@ export default function OpenJob() {
         ) : (
           <>
             <p className="mt-4 max-w-[620px] text-lg">
-              Fill in the email address you ordered with. We&apos;ll send you a link that opens your job.
+              You sign in with a link we email you, not with a password. A link works once, for 30 minutes, so ask for a
+              new one whenever you need it.
             </p>
             <AccessForm />
+            <p className="mt-5">
+              Haven&apos;t paid a deposit yet?{" "}
+              <Link href="/" className="font-semibold underline">
+                Continue in the chat
+              </Link>{" "}
+              on the device you started on.
+            </p>
           </>
         )}
         {problem && (

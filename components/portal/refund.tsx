@@ -43,13 +43,13 @@ export function Refund({ projectId, view, onChanged }: RefundProps) {
   };
 
   return (
-    <div className="mt-6 border-t-[1.5px] border-ink pt-4.5">
-      <p ref={question} tabIndex={-1} className="max-w-[600px] outline-none">
-        {sure
-          ? `We then stop the work, and you don't get the page. You get your whole deposit of ${amount} back.`
-          : "Your first preview takes much longer than we aim for. You can keep waiting, or stop and get your whole deposit back."}
-      </p>
-      <div className="mt-3.5 flex flex-wrap gap-2.5">
+    <div className={sure ? "mt-4.5 rounded-[3px] bg-white p-4.5" : "mt-5.5"}>
+      {sure && (
+        <p ref={question} tabIndex={-1} className="mb-3.5 max-w-[600px] font-semibold outline-none">
+          We then stop the work, and you don&apos;t get the page. You get your whole deposit of {amount} back.
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2.5">
         {sure ? (
           // "Keep waiting" comes first, so a double click on the first button can't stop the job.
           <>
@@ -62,7 +62,7 @@ export function Refund({ projectId, view, onChanged }: RefundProps) {
           </>
         ) : (
           <button key="ask" ref={button} type="button" onClick={() => choose(true)} className={second}>
-            Ask for a refund
+            Stop and ask for my deposit back
           </button>
         )}
       </div>

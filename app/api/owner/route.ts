@@ -7,6 +7,8 @@ import { deleteJob, exportJob, findJobs, type DeleteResult } from '@/lib/person-
 import { OPEN_STATUSES } from '@/lib/quote';
 import { isProjectId } from '@/lib/project-id';
 import { refundDeposit } from '@/lib/refunds';
+import { loadPortal } from '@/lib/portal-data';
+import { toPortalView, type PortalView } from '@/lib/portal-view';
 import { hasSecret } from '@/lib/server-secret';
 import { takeOffline } from '@/lib/site/offline';
 import { builtPage, deliverProject, loadTasks, retryProject, stopReason } from '@/lib/stopped-project';
@@ -18,6 +20,9 @@ export const maxDuration = 120;
 
 /** What the owner sees about one job. */
 export type OwnerView = {
+  /** The job as the client sees it. */
+  sheet: PortalView;
+  client: { name: string; email: string };
   title: string;
   status: string;
   onHold: boolean;
@@ -109,7 +114,7 @@ export async function POST(req: NextRequest) {
 async function load(projectId: string) {
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at, deposit_received_at, review_started_at')
+    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at, deposit_received_at, review_started_at, change_rounds, client_email')
     .eq('id', projectId);
   if (error) throw error;
   return data[0] ?? null;
@@ -118,11 +123,13 @@ async function load(projectId: string) {
 async function show(projectId: string) {
   const project = await load(projectId);
   if (!project) return refuse(...REFUSED.not_found);
-  const tasks = await loadTasks(projectId);
+  const [tasks, rows] = await Promise.all([loadTasks(projectId), loadPortal(projectId)]);
   const stopped = project.status === 'qa_review';
   const page = stopped ? builtPage(tasks) : null;
   const paid = !OPEN_STATUSES.includes(project.status) && !project.ended_at;
   const view: OwnerView = {
+    sheet: toPortalView({ project, ...rows }),
+    client: { name: rows.order?.buyer?.name ?? '', email: project.client_email || rows.order?.buyer?.email || '' },
     title: String(project.scope_json?.project_title || 'Landing page'),
     status: project.status,
     onHold: project.on_hold,

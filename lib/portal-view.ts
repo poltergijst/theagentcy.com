@@ -1,4 +1,4 @@
-import { CURRENCY, PROMISES, depositCents, refundDueAt } from '@/lib/offer';
+import { CURRENCY, PROMISES, REFUNDED, depositCents, refundDueAt } from '@/lib/offer';
 import { emailConfigured } from '@/lib/email';
 import { addWorkingDays } from '@/lib/working-days';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
@@ -14,6 +14,11 @@ export type PortalView = {
   jobNumber: string;
   jobTitle: string;
   deliverables: string[];
+  /** What every client gets, as it was when this client accepted the job sheet. */
+  included: string[];
+  excluded: string[];
+  /** When the client accepted the job sheet. Null while it isn't paid. */
+  orderedAt: string | null;
   depositCents: number;
   balanceCents: number;
   currency: string;
@@ -35,6 +40,7 @@ export type PortalView = {
   refundFrom: string | null;
   /** The deposit was paid back. */
   refunded: boolean;
+  refundedAt: string | null;
   /** The date by which we send the refund that the client asked for. */
   refundDueAt: string | null;
   steps: PortalStep[];
@@ -72,6 +78,8 @@ export type PortalRows = {
   payments: { outcome: string; session_id: string; created_at: string }[];
   requests: { id: string; request: string; items: ChangeItem[]; round: number | null; created_at: string }[];
   acceptedAt: string | null;
+  /** The job sheet that the client accepted last. */
+  order: { accepted_at: string; conditions: { included?: unknown; excluded?: unknown } | null } | null;
 };
 
 const STEP_WORDS: Record<SiteStep, { title: string; who: string }> = {
@@ -191,7 +199,7 @@ function httpsUrl(value: string | null) {
   return value && URL.canParse(value) && new URL(value).protocol === 'https:' ? value : null;
 }
 
-export function toPortalView({ project, tasks, messages, payments, requests, acceptedAt }: PortalRows, now = Date.now()): PortalView {
+export function toPortalView({ project, tasks, messages, payments, requests, acceptedAt, order }: PortalRows, now = Date.now()): PortalView {
   const paidAt = payments.find((p) => ['started', 'already_started'].includes(p.outcome))?.created_at ?? null;
   const dueAt = paidAt && new Date(Date.parse(paidAt) + PROMISES.previewHours * 3_600_000).toISOString();
   const stage = stageOf(project, tasks.length > 0, dueAt, now);
@@ -199,12 +207,19 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
   const ready = version !== null && stage !== 'held';
   const total = project.quoted_amount_cents ?? 0;
   const deposit = depositCents(total);
+  const agreed = (key: 'included' | 'excluded') => {
+    const items = list(order?.conditions?.[key]).map(text).filter(Boolean);
+    return items.length ? items : PROMISES[key];
+  };
 
   return {
     stage,
     jobNumber: project.id.slice(0, 8).toUpperCase(),
     jobTitle: text(project.scope_json?.project_title) || 'Your landing page',
     deliverables: list(project.scope_json?.deliverables).map(text).filter(Boolean),
+    included: agreed('included'),
+    excluded: agreed('excluded'),
+    orderedAt: stage === 'unpaid' ? null : (order?.accepted_at ?? null),
     depositCents: deposit,
     balanceCents: total - deposit,
     currency: CURRENCY,
@@ -226,6 +241,7 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
         ? addWorkingDays(project.deposit_received_at, PROMISES.refundAfterWorkingDays).toISOString()
         : null,
     refunded: payments.some((p) => p.outcome === 'refunded'),
+    refundedAt: messages.findLast((m) => m.content === REFUNDED)?.created_at ?? null,
     refundDueAt: stage === 'refund' && project.refund_requested_at ? refundDueAt(project.refund_requested_at) : null,
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),

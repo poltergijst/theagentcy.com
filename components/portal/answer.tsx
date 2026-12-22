@@ -161,7 +161,7 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
       {!confirm && (
       <p className="mt-3">
         {roundsLeft > 0
-          ? `You can ask for changes ${roundsLeft === 1 ? "once more" : `${roundsLeft} times`}. Accepting the page is final, and the second half of ${money(view.balanceCents, view.currency)} is then due.`
+          ? `You can ask for changes ${roundsLeft === 1 ? "once more" : roundsLeft === 2 ? "twice" : `${roundsLeft} times`}. Accepting the page ends the change rounds.`
           : `You've used all your change rounds.${
               view.contactEmail ? ` If something on the job sheet is still missing, write to ${view.contactEmail}.` : ""
             }`}
@@ -211,7 +211,7 @@ function Confirm({ busy, view, onYes, onNo }: ConfirmProps) {
     <div role="group" aria-label="Confirm" className="mt-4.5 rounded-[3px] bg-white p-4.5">
       <p ref={question} tabIndex={-1} className="font-semibold outline-none">
         {view.stage === "stopped" ? "Accept the earlier version, without your last changes?" : "Accept this version?"} The second
-        half of {money(view.balanceCents, view.currency)} is then due. You can&apos;t undo this or ask for changes afterwards.
+        half of {money(view.balanceCents, view.currency)} without VAT is then due. You can&apos;t undo this or ask for changes afterwards.
       </p>
       <div className="mt-3 flex flex-wrap gap-2.5">
         <button type="button" aria-disabled={busy} onClick={onYes} className={MAIN}>

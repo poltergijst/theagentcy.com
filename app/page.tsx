@@ -3,7 +3,7 @@ import { money } from "@/components/format";
 import { Order } from "@/components/storefront/order";
 import { CURRENCY, PROMISES, REFUND_NOTE, SERVICES } from "@/lib/offer";
 
-const H2 = "text-[2.125rem] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
+const H2 = "text-[1.625rem] md:text-[2.125rem] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
 const H3 = "text-[1.1875rem] font-bold";
 const GAP = "pt-14 md:pt-22";
 
@@ -11,7 +11,7 @@ const STAGES = [
   ["Agree", "The sales agent asks questions and fills in the job sheet. You accept it and pay half."],
   ["Make", "AI agents plan the page, write the text and build it. You follow the steps on your own job page."],
   ["Check", "We check the links, the speed on a phone and the accessibility before you see the page."],
-  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the second half and get the files."],
+  ["Accept", "You open the preview. Ask for changes, twice at most, or accept it. Then you pay the rest and get the files."],
 ];
 
 const NOTES = [
@@ -57,8 +57,8 @@ export default function Storefront() {
             AI agents build it.
           </h1>
           <p className="mt-4.5 max-w-[640px] text-[1.1875rem]">
-            A complete landing page for your business at a fixed price. Agree what goes on it in this chat, then follow
-            the work and see a preview before you pay the second half.
+            A complete landing page for your business for {money(SERVICES.landing_page.priceCents, CURRENCY)} without VAT.
+            Agree what goes on it in this chat, then follow the work and see a preview before you pay the second half.
           </p>
         </div>
 
