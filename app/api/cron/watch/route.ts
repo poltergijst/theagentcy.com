@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   try {
     const { data: busy, error } = await supabase
       .from('projects')
-      .select('id, access_token, work_started_at, late_alerted_at, change_rounds')
+      .select('id, access_token, deposit_received_at, late_alerted_at, change_rounds')
       .eq('status', 'in_progress')
       .eq('on_hold', false)
       .order('updated_at', { ascending: true })
@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     const lateBefore = Date.now() - PROMISES.previewHours * 3_600_000;
     let alerted = 0;
     for (const project of busy) {
-      const started = Date.parse(project.work_started_at ?? '');
+      const started = Date.parse(project.deposit_received_at ?? '');
       if (project.change_rounds || project.late_alerted_at || !(started < lateBefore)) continue;
       const sent = await alertOwner(
         `late/${project.id}`,

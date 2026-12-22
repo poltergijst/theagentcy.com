@@ -92,7 +92,7 @@ export default function OwnerPage() {
               <div className="rounded-[3px] bg-turn px-5 py-4">
                 <strong>The client asks for a full refund</strong>
                 <ul className="mt-2 list-disc pl-5">
-                  {view.paidWorkAt && <li>The work started on {day(view.paidWorkAt)}.</li>}
+                  {view.depositReceivedAt && <li>We received the deposit on {day(view.depositReceivedAt)}.</li>}
                   <li>The client asked on {day(view.refundAskedAt)}.</li>
                   <li>{view.hadPreview ? "The client did have a preview." : "The client never had a preview."}</li>
                   <li>Send {amount} back by {day(view.refundDueAt)}.</li>

@@ -19,7 +19,7 @@ export type OwnerView = {
   onHold: boolean;
   ended: boolean;
   /** The facts to check when the client asks for a refund. */
-  paidWorkAt: string | null;
+  depositReceivedAt: string | null;
   refundAskedAt: string | null;
   refundDueAt: string | null;
   hadPreview: boolean;
@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
 async function load(projectId: string) {
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at, work_started_at, review_started_at')
+    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at, deposit_received_at, review_started_at')
     .eq('id', projectId);
   if (error) throw error;
   return data[0] ?? null;
@@ -122,7 +122,7 @@ async function show(projectId: string) {
     status: project.status,
     onHold: project.on_hold,
     ended: Boolean(project.ended_at),
-    paidWorkAt: project.work_started_at,
+    depositReceivedAt: project.deposit_received_at,
     refundAskedAt: project.refund_requested_at,
     refundDueAt: project.refund_requested_at && refundDueAt(project.refund_requested_at),
     hadPreview: Boolean(project.review_started_at),

@@ -29,7 +29,7 @@ export async function authorizeProject(req: NextRequest, projectId: unknown) {
 
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('id, status, scope_json, access_token, stripe_session_id, quoted_amount_cents, planning_started_at, preview_url, updated_at, change_rounds, review_started_at, client_email, on_hold, work_started_at, refund_requested_at')
+    .select('id, status, scope_json, access_token, stripe_session_id, quoted_amount_cents, planning_started_at, preview_url, updated_at, change_rounds, review_started_at, client_email, on_hold, deposit_received_at, refund_requested_at')
     .eq('id', projectId)
     .limit(1);
   if (error) throw error;

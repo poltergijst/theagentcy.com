@@ -54,7 +54,7 @@ export type PortalRows = {
     stripe_session_id: string | null;
     client_email: string | null;
     on_hold: boolean;
-    work_started_at: string | null;
+    deposit_received_at: string | null;
     refund_requested_at: string | null;
   };
   tasks: {
@@ -99,7 +99,7 @@ function readable(step: SiteStep, output: Json | null): string {
 
 /** Only while the client has never had a preview. */
 export function canAskRefund(
-  project: Pick<PortalRows['project'], 'status' | 'work_started_at' | 'review_started_at' | 'refund_requested_at' | 'on_hold'>,
+  project: Pick<PortalRows['project'], 'status' | 'deposit_received_at' | 'review_started_at' | 'refund_requested_at' | 'on_hold'>,
   now = Date.now()
 ) {
   const days = PROMISES.refundAfterWorkingDays;
@@ -109,8 +109,8 @@ export function canAskRefund(
     !project.on_hold &&
     !project.review_started_at &&
     !project.refund_requested_at &&
-    project.work_started_at !== null &&
-    now > addWorkingDays(project.work_started_at, days).getTime()
+    project.deposit_received_at !== null &&
+    now > addWorkingDays(project.deposit_received_at, days).getTime()
   );
 }
 

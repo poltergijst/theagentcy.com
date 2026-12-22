@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       await handleUnpaid(event.id, session, skipped);
       return NextResponse.json({ received: true, skipped });
     }
-    const outcome = await handlePayment(event.id, session);
+    const outcome = await handlePayment(event, session);
     return NextResponse.json({ received: true, outcome });
   } catch (error) {
     // An error status makes Stripe send the event again.
@@ -160,12 +160,12 @@ async function handleDispute(stripe: Stripe, dispute: Stripe.Dispute, closed: bo
   return "disputed";
 }
 
-async function handlePayment(eventId: string, session: Stripe.Checkout.Session) {
+async function handlePayment({ id: eventId, created }: Stripe.Event, session: Stripe.Checkout.Session) {
   const supabase = getSupabase();
   const projectId = session.metadata?.projectId ?? null;
   await recordEvent(eventId, session, "received");
 
-  const outcome = await startPaidProject(projectId, session);
+  const outcome = await startPaidProject(projectId, session, created);
 
   const { error: outcomeError } = await supabase
     .from("payment_events")
@@ -191,7 +191,8 @@ async function handlePayment(eventId: string, session: Stripe.Checkout.Session) 
 /** Starts work only when this session is the project's current quote, with the same amount and currency. */
 async function startPaidProject(
   projectId: string | null,
-  session: Stripe.Checkout.Session
+  session: Stripe.Checkout.Session,
+  paidAt: number
 ) {
   if (!projectId) return "mismatch";
 
@@ -219,7 +220,8 @@ async function startPaidProject(
     .from("projects")
     .update({
       status: "in_progress",
-      work_started_at: new Date().toISOString(),
+      // Stripe's own time, so that a late delivery doesn't move the client's right to a refund.
+      deposit_received_at: new Date(paidAt * 1000).toISOString(),
       updated_at: new Date().toISOString(),
       // The client can correct a typing mistake on Stripe's page.
       ...(paidWith ? { client_email: paidWith } : {}),
