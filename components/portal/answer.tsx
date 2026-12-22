@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { money } from "@/components/format";
 import type { PortalView } from "@/lib/portal-view";
 
-const MAIN = "min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white disabled:cursor-wait disabled:opacity-60 max-md:w-full";
-const SECOND = "min-h-13 cursor-pointer rounded-md border-[1.5px] border-ink bg-white px-5.5 font-semibold disabled:cursor-wait disabled:opacity-60 max-md:w-full";
+const MAIN = "min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white aria-disabled:cursor-wait aria-disabled:opacity-60 max-md:w-full";
+const SECOND = "min-h-13 cursor-pointer rounded-md border-[1.5px] border-ink bg-white px-5.5 font-semibold aria-disabled:cursor-wait aria-disabled:opacity-60 max-md:w-full";
 
 type AnswerProps = { projectId: string; view: PortalView; onChanged: () => Promise<void> };
 
@@ -17,6 +18,7 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
   const [problem, setProblem] = useState("");
 
   const send = async (body: Record<string, unknown>) => {
+    if (busy) return;
     setBusy(true);
     setProblem("");
     try {
@@ -34,6 +36,17 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
     setBusy(false);
   };
 
+  // The buttons come back after "Not yet", and so does the place of the keyboard.
+  const list = useRef<HTMLTextAreaElement>(null);
+  const acceptButton = useRef<HTMLButtonElement>(null);
+  const cancel = () => {
+    setForm("closed");
+    setTimeout(() => acceptButton.current?.focus());
+  };
+
+  const confirm = form === "accept" && (
+    <Confirm busy={busy} view={view} onYes={() => send({ action: "accept", version: view.version })} onNo={cancel} />
+  );
   const alert = problem && (
     <p role="alert" className="mt-3 font-semibold">
       {problem}
@@ -43,10 +56,11 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
   if (view.stage === "stopped") {
     return (
       <>
-        <button type="button" disabled={busy} onClick={() => setForm("accept")} className={`mt-5.5 ${MAIN}`}>
-          Accept the earlier version
-        </button>
-        {form === "accept" && <Confirm busy={busy} onYes={() => send({ action: "accept", version: view.version })} onNo={() => setForm("closed")} />}
+        {confirm || (
+          <button ref={acceptButton} type="button" aria-disabled={busy} onClick={() => setForm("accept")} className={`mt-5.5 ${MAIN}`}>
+            Accept the earlier version
+          </button>
+        )}
         {alert}
       </>
     );
@@ -55,7 +69,7 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
   if (view.stage === "paused") {
     return (
       <div className="mt-5.5">
-        <button type="button" disabled={busy} onClick={() => send({ action: "resume" })} className={MAIN}>
+        <button type="button" aria-disabled={busy} onClick={() => send({ action: "resume" })} className={MAIN}>
           Continue with my page
         </button>
         {alert}
@@ -85,33 +99,40 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
             </ul>
           </div>
         </div>
+        {confirm || (
         <div className="mt-4.5 flex flex-wrap gap-2.5">
           {openRequest.doable.length > 0 && (
             <button
               type="button"
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => send({ action: "start", requestId: openRequest.id })}
               className={MAIN}
             >
-              Continue with what you can do
+              Make only the changes that fit
             </button>
           )}
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             onClick={() => {
               setDraft(openRequest.request);
               setForm("changes");
+              setTimeout(() => list.current?.focus());
             }}
             className={SECOND}
           >
             Edit my list
           </button>
-          <button type="button" disabled={busy} onClick={() => setForm("accept")} className={SECOND}>
+          <button ref={acceptButton} type="button" aria-disabled={busy} onClick={() => setForm("accept")} className={SECOND}>
             Accept the page as it is
           </button>
         </div>
-        {form === "accept" && <Confirm busy={busy} onYes={() => send({ action: "accept", version: view.version })} onNo={() => setForm("closed")} />}
+        )}
+        {!confirm && openRequest.doable.length > 0 && (
+          <p className="mt-3">
+            Making the changes that fit uses {roundsLeft === 1 ? "your last change round" : `1 of your ${roundsLeft} change rounds`}.
+          </p>
+        )}
         {alert}
       </>
     );
@@ -119,14 +140,15 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
 
   return (
     <>
+      {confirm || (
       <div className="mt-5.5 flex flex-wrap gap-2.5">
-        <button type="button" disabled={busy} onClick={() => setForm("accept")} className={MAIN}>
+        <button ref={acceptButton} type="button" aria-disabled={busy} onClick={() => setForm("accept")} className={MAIN}>
           Accept the page
         </button>
         {roundsLeft > 0 && (
           <button
             type="button"
-            disabled={busy}
+            aria-disabled={busy}
             aria-expanded={form === "changes"}
             onClick={() => setForm(form === "changes" ? "closed" : "changes")}
             className={SECOND}
@@ -135,14 +157,16 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
           </button>
         )}
       </div>
+      )}
+      {!confirm && (
       <p className="mt-3">
         {roundsLeft > 0
-          ? `You can ask for changes ${roundsLeft === 1 ? "once more" : `${roundsLeft} times`}. Accepting is final and ends the change rounds.`
+          ? `You can ask for changes ${roundsLeft === 1 ? "once more" : `${roundsLeft} times`}. Accepting the page is final, and the second half of ${money(view.balanceCents, view.currency)} is then due.`
           : `You've used all your change rounds.${
               view.contactEmail ? ` If something on the job sheet is still missing, write to ${view.contactEmail}.` : ""
             }`}
       </p>
-      {form === "accept" && <Confirm busy={busy} onYes={() => send({ action: "accept", version: view.version })} onNo={() => setForm("closed")} />}
+      )}
       {form === "changes" && (
         <form
           onSubmit={(e) => {
@@ -156,6 +180,7 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
           </label>
           <textarea
             id="changes"
+            ref={list}
             rows={5}
             required
             maxLength={4000}
@@ -163,10 +188,10 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
             onChange={(e) => setDraft(e.target.value)}
             className="w-full resize-y rounded-md border-[1.5px] border-ink bg-white px-3.5 py-2.5"
           />
-          <button type="submit" disabled={busy} className={MAIN}>
+          <button type="submit" aria-disabled={busy} className={MAIN}>
             {busy ? "Checking your list" : "Send my changes"}
           </button>
-          <span className="text-[15px] text-quiet">
+          <span className="text-[0.9375rem] text-quiet">
             Changes have to fit the job sheet. If something doesn&apos;t, we tell you before any work starts.
           </span>
         </form>
@@ -176,15 +201,23 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
   );
 }
 
-function Confirm({ busy, onYes, onNo }: { busy: boolean; onYes: () => void; onNo: () => void }) {
+type ConfirmProps = { busy: boolean; view: PortalView; onYes: () => void; onNo: () => void };
+
+function Confirm({ busy, view, onYes, onNo }: ConfirmProps) {
+  // The button that opened this is gone, so the keyboard continues here.
+  const question = useRef<HTMLParagraphElement>(null);
+  useEffect(() => question.current?.focus(), []);
   return (
     <div role="group" aria-label="Confirm" className="mt-4.5 rounded-[3px] bg-white p-4.5">
-      <p className="font-semibold">Accept this version? You can&apos;t undo this or ask for changes afterwards.</p>
+      <p ref={question} tabIndex={-1} className="font-semibold outline-none">
+        {view.stage === "stopped" ? "Accept the earlier version, without your last changes?" : "Accept this version?"} The second
+        half of {money(view.balanceCents, view.currency)} is then due. You can&apos;t undo this or ask for changes afterwards.
+      </p>
       <div className="mt-3 flex flex-wrap gap-2.5">
-        <button type="button" disabled={busy} onClick={onYes} className={MAIN}>
+        <button type="button" aria-disabled={busy} onClick={onYes} className={MAIN}>
           Yes, accept it
         </button>
-        <button type="button" disabled={busy} onClick={onNo} className={SECOND}>
+        <button type="button" aria-disabled={busy} onClick={onNo} className={SECOND}>
           Not yet
         </button>
       </div>

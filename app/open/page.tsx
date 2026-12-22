@@ -1,11 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { AccessForm } from "@/components/access-form";
 
 /** The link in an email leads here. It needs a click, because some mail programs open every link to scan it. */
+const onHash = (changed: () => void) => {
+  window.addEventListener("hashchange", changed);
+  return () => window.removeEventListener("hashchange", changed);
+};
+
 export default function OpenJob() {
+  // Without a link from an email there is nothing to open, so the page asks for the address at once.
+  const hasLink = useSyncExternalStore(onHash, () => window.location.hash.length > 1, () => true);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
 
@@ -30,25 +37,36 @@ export default function OpenJob() {
   return (
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto max-w-[1184px] px-4 py-3 md:px-8">
-        <Link href="/" className="text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
+        <Link href="/" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
           the agentcy
         </Link>
       </header>
       <main className="mx-auto max-w-[1184px] px-4 pt-3 pb-18 md:px-8 md:pt-7">
-        <h1 className="text-[34px] leading-[1.06] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[50px]">
+        <h1 className="text-[2.125rem] leading-[1.06] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[3.125rem]">
           Open your job
         </h1>
+        {hasLink ? (
+          <>
         <p className="mt-4 max-w-[620px] text-lg">
           This browser then keeps access to your job. Only do this on a device you trust.
         </p>
         <button
           type="button"
           onClick={open}
-          disabled={busy}
-          className="mt-5 min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white disabled:cursor-wait"
+          aria-disabled={busy}
+          className="mt-5 min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white aria-disabled:cursor-wait"
         >
           {busy ? "Opening" : "Open my job"}
         </button>
+          </>
+        ) : (
+          <>
+            <p className="mt-4 max-w-[620px] text-lg">
+              Fill in the email address you ordered with. We&apos;ll send you a link that opens your job.
+            </p>
+            <AccessForm />
+          </>
+        )}
         {problem && (
           <div className="mt-8">
             <p role="alert" className="font-semibold">

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { money } from "@/components/format";
 import type { PortalView } from "@/lib/portal-view";
 
-const MAIN = "min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white disabled:cursor-wait disabled:opacity-60 max-md:w-full";
+const MAIN = "min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white aria-disabled:cursor-wait aria-disabled:opacity-60 max-md:w-full";
 
 type RefundProps = { projectId: string; view: PortalView; onChanged: () => Promise<void> };
 
@@ -14,9 +14,18 @@ export function Refund({ projectId, view, onChanged }: RefundProps) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const amount = money(view.depositCents, view.currency);
-  const second = "min-h-13 cursor-pointer rounded-md border-[1.5px] border-ink bg-white px-5.5 font-semibold disabled:cursor-wait disabled:opacity-60 max-md:w-full";
+  const second = "min-h-13 cursor-pointer rounded-md border-[1.5px] border-ink bg-white px-5.5 font-semibold aria-disabled:cursor-wait aria-disabled:opacity-60 max-md:w-full";
+
+  // The keyboard moves to the question, and back to the button after "Keep waiting".
+  const question = useRef<HTMLParagraphElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const choose = (next: boolean) => {
+    setSure(next);
+    setTimeout(() => (next ? question : button).current?.focus());
+  };
 
   const ask = async () => {
+    if (busy) return;
     setBusy(true);
     setProblem("");
     try {
@@ -35,23 +44,24 @@ export function Refund({ projectId, view, onChanged }: RefundProps) {
 
   return (
     <div className="mt-6 border-t-[1.5px] border-ink pt-4.5">
-      <p className="max-w-[600px]">
+      <p ref={question} tabIndex={-1} className="max-w-[600px] outline-none">
         {sure
           ? `We then stop the work, and you don't get the page. You get your whole deposit of ${amount} back.`
           : "Your first preview takes much longer than we aim for. You can keep waiting, or stop and get your whole deposit back."}
       </p>
       <div className="mt-3.5 flex flex-wrap gap-2.5">
         {sure ? (
+          // "Keep waiting" comes first, so a double click on the first button can't stop the job.
           <>
-            <button type="button" disabled={busy} onClick={ask} className={MAIN}>
-              {busy ? "Sending" : "Stop and refund me"}
-            </button>
-            <button type="button" disabled={busy} onClick={() => setSure(false)} className={second}>
+            <button key="wait" type="button" onClick={() => !busy && choose(false)} className={second}>
               Keep waiting
+            </button>
+            <button key="stop" type="button" aria-disabled={busy} onClick={ask} className={MAIN}>
+              {busy ? "Sending" : "Stop and refund me"}
             </button>
           </>
         ) : (
-          <button type="button" onClick={() => setSure(true)} className={second}>
+          <button key="ask" ref={button} type="button" onClick={() => choose(true)} className={second}>
             Ask for a refund
           </button>
         )}

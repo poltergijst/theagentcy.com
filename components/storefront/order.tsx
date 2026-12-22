@@ -27,7 +27,7 @@ const EMPTY: Sheet = {
   priceCents: 0,
   currency: CURRENCY,
 };
-const BUTTON = "cursor-pointer rounded-md bg-ink px-5 font-semibold text-white disabled:cursor-wait disabled:opacity-60";
+const BUTTON = "cursor-pointer rounded-md bg-ink px-5 font-semibold text-white aria-disabled:cursor-wait aria-disabled:opacity-60";
 
 const KEEP_JOB_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -58,6 +58,14 @@ export function Order() {
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(true);
   const input = useRef<HTMLTextAreaElement>(null);
+  const newest = useRef<HTMLLIElement>(null);
+  const moved = useRef<HTMLHeadingElement>(null);
+
+  // The chat is replaced by a link to the job, so the keyboard goes there too.
+  const moveOn = () => {
+    setStarted(true);
+    setTimeout(() => moved.current?.focus());
+  };
 
   const load = async (id: string, isActive = () => true) => {
     const response = await fetch(`/api/chat?projectId=${encodeURIComponent(id)}`);
@@ -102,6 +110,8 @@ export function Order() {
     const message = draft.trim();
     if (!message || sending || loading) return;
     setSending(message);
+    // With a mouse or keyboard the next message can follow at once. On a phone this would keep the keyboard open.
+    if (window.matchMedia("(pointer: fine)").matches) input.current?.focus();
     setDraft("");
     setTrouble(null);
     setCancelled(false);
@@ -125,7 +135,8 @@ export function Order() {
           { role: "sales_agent", content: result.reply },
         ]);
         setSheet(result.sheet);
-      } else if (result.started) setStarted(true);
+        setTimeout(() => newest.current?.scrollIntoView({ block: "nearest" }));
+      } else if (result.started) moveOn();
       else if (response.status === 429) giveBack({ kind: "limit", retryAt: result.retryAt, everyone: result.everyone });
       else if (response.status < 500) giveBack({ kind: "refused", text: result.error });
       else giveBack({ kind: "unsent" });
@@ -145,14 +156,14 @@ export function Order() {
   };
 
   const refused = (hasStarted: boolean) => {
-    if (hasStarted) setStarted(true);
+    if (hasStarted) moveOn();
     else if (projectId) load(projectId).catch(() => setTrouble({ kind: "refused", text: "Reload the page to see your latest job sheet." }));
   };
 
   if (started && projectId) {
     return (
       <div className="rounded-[3px] bg-white p-5 md:p-7">
-        <h2 className="text-[26px] leading-tight font-bold">Your job has its own page</h2>
+        <h2 ref={moved} tabIndex={-1} className="text-[1.625rem] leading-tight font-bold outline-none">Your job has its own page</h2>
         <p className="mt-2 mb-5">Follow your payment, the work and your preview there.</p>
         <div className="flex flex-wrap gap-2.5">
           <Link href={`/portal/${projectId}`} className={`inline-flex min-h-12 items-center ${BUTTON}`}>
@@ -180,7 +191,7 @@ export function Order() {
     <>
       {cancelled && (
         <div role="status" className="mb-4 rounded-[3px] bg-turn px-5 py-4">
-          <strong>The deposit wasn&apos;t paid, and nothing was charged.</strong> Your quote is still here. Pay when
+          <strong>The deposit wasn&apos;t paid, and nothing was charged.</strong> Your job sheet is still here. Pay when
           you&apos;re ready, or tell the sales agent what to change.
         </div>
       )}
@@ -195,17 +206,21 @@ export function Order() {
             <strong>Sales agent</strong>
             <span>You&apos;re talking to an AI, not a person</span>
           </div>
-          <div role="log" aria-live="polite" className="flex min-h-[250px] flex-auto flex-col gap-4.5 p-5">
+          <div role="log" aria-live="polite" className="flex min-h-[15.625rem] flex-auto flex-col gap-4.5 p-5">
+            <ol className="flex flex-col gap-4.5">
             {shown.map((message, i) => (
-              <div
+              <li
                 key={i}
+                ref={i === shown.length - 1 ? newest : undefined}
                 className={`max-w-[480px] break-words whitespace-pre-line ${
                   message.role === "client" ? "self-end rounded-[3px] bg-paper px-3.5 py-2.5" : "self-start"
                 }`}
               >
+                <span className="sr-only">{message.role === "client" ? "You: " : "Sales agent: "}</span>
                 {message.content}
-              </div>
+              </li>
             ))}
+            </ol>
             {!loading && !messages.length && !sending && (
               <div className="flex flex-wrap gap-2">
                 {STARTERS.map(([label, start]) => (
@@ -253,7 +268,7 @@ export function Order() {
             {sheet.quoteId && (
               <a
                 href="#sheet"
-                className="self-start rounded-md bg-sheet px-4.5 leading-12 font-bold md:hidden"
+                className="self-start rounded-md bg-sheet px-4.5 leading-12 font-bold"
               >
                 Read your job sheet
               </a>
@@ -284,7 +299,7 @@ export function Order() {
                 }
                 className="min-w-0 flex-[999_1_220px] resize-y rounded-md border-[1.5px] border-ink bg-white px-3.5 py-2.5 placeholder:text-quiet"
               />
-              <button type="submit" disabled={Boolean(sending) || loading} className={`min-h-12 flex-[1_0_100px] ${BUTTON}`}>
+              <button type="submit" aria-disabled={Boolean(sending) || loading} className={`min-h-12 flex-[1_0_100px] ${BUTTON}`}>
                 Send
               </button>
             </div>

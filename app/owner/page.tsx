@@ -62,7 +62,7 @@ export default function OwnerPage() {
   return (
     <main className="min-h-screen bg-paper px-4 py-8 font-sheet text-base leading-normal text-ink md:px-8">
       <div className="mx-auto flex max-w-[680px] flex-col gap-5">
-        <h1 className="text-[34px] leading-[1.06] font-bold tracking-[-0.03em] [font-stretch:112%]">
+        <h1 className="text-[2.125rem] leading-[1.06] font-bold tracking-[-0.03em] [font-stretch:112%]">
           {view ? view.title : "Open a job as the owner"}
         </h1>
         {!view && (
@@ -87,7 +87,15 @@ export default function OwnerPage() {
             <p className="text-lg">
               <strong>{STATUS[view.status] ?? view.status}</strong>
               {view.onHold && ", on hold"}
+              <span className="block text-base">Job {projectId.slice(0, 8).toUpperCase()}</span>
             </p>
+            {view.depositReceivedAt && !view.refundAskedAt && (
+              <ul className="list-disc pl-5">
+                <li>We received the deposit of {amount} on {day(view.depositReceivedAt)}.</li>
+                <li>{view.hadPreview ? "The client has had a preview." : "The client has not had a preview."}</li>
+                {view.refundFrom && <li>Without a preview, the client can ask for a full refund from {day(view.refundFrom)}.</li>}
+              </ul>
+            )}
             {view.refundAskedAt && view.refundDueAt && !view.ended && (
               <div className="rounded-[3px] bg-turn px-5 py-4">
                 <strong>The client asks for a full refund</strong>
@@ -138,9 +146,16 @@ export default function OwnerPage() {
                 </button>
               )}
             </div>
+            {!view.ended && (
+              <p className="text-[0.9375rem]">
+                {view.onHold
+                  ? "You can't refund here while the job is on hold. If the bank is checking the payment, wait for its answer first."
+                  : `The client sees an update when you ${view.canRetry ? "try again or " : ""}put the job on hold.`}
+              </p>
+            )}
             {confirming && (
               <div className="rounded-[3px] bg-turn px-5 py-4">
-                <p>This pays {amount} back to the client and ends the job. You can&apos;t undo it. It doesn&apos;t make a credit note yet.</p>
+                <p>This pays {amount} back to the client and ends the job. The client gets an email about it, if there is an address. You can&apos;t undo it. It doesn&apos;t make a credit note yet.</p>
                 <div className="mt-3.5 flex flex-wrap gap-2.5">
                   <button
                     type="button"

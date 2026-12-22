@@ -55,8 +55,8 @@ export function AccessForm() {
       )}
       <button
         type="submit"
-        disabled={state === "busy"}
-        className="mt-3 min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white disabled:cursor-wait"
+        aria-disabled={state === "busy"}
+        className="mt-3 min-h-13 cursor-pointer rounded-md bg-ink px-5.5 font-bold text-white aria-disabled:cursor-wait"
       >
         {state === "busy" ? "Sending" : "Email me a link"}
       </button>

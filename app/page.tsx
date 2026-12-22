@@ -1,16 +1,17 @@
+import Link from "next/link";
 import { money } from "@/components/format";
 import { Order } from "@/components/storefront/order";
-import { CURRENCY, PROMISES, SERVICES } from "@/lib/offer";
+import { CURRENCY, PROMISES, REFUND_NOTE, SERVICES } from "@/lib/offer";
 
-const H2 = "text-[34px] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
-const H3 = "text-[19px] font-bold";
+const H2 = "text-[2.125rem] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
+const H3 = "text-[1.1875rem] font-bold";
 const GAP = "pt-14 md:pt-22";
 
 const STAGES = [
   ["Agree", "The sales agent asks questions and fills in the job sheet. You accept it and pay half."],
   ["Make", "AI agents plan the page, write the text and build it. You follow the steps on your own job page."],
   ["Check", "We check the links, the speed on a phone and the accessibility before you see the page."],
-  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the rest and get the files."],
+  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the second half and get the files, ready to put online."],
 ];
 
 const NOTES = [
@@ -32,7 +33,7 @@ export default function Storefront() {
   return (
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto flex max-w-[1184px] flex-wrap items-center justify-between gap-x-6 px-4 py-3 md:px-8">
-        <a href="#top" className="text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
+        <a href="#top" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
           the agentcy
         </a>
         <nav aria-label="Main" className="flex flex-wrap gap-x-6 font-medium">
@@ -42,17 +43,20 @@ export default function Storefront() {
           <a href="#how" className="leading-11">
             How it works
           </a>
+          <Link href="/open" className="leading-11">
+            Open my job
+          </Link>
         </nav>
       </header>
 
       <main id="top" className="mx-auto max-w-[1184px] px-4 md:px-8">
         <div className="max-w-[900px] pt-5 pb-6 md:py-9">
-          <h1 className="text-[34px] leading-[1.02] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[68px]">
+          <h1 className="text-[2.125rem] leading-[1.02] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[4.25rem]">
             Describe your page.
             <br />
             AI agents build it.
           </h1>
-          <p className="mt-4.5 max-w-[640px] text-[19px]">
+          <p className="mt-4.5 max-w-[640px] text-[1.1875rem]">
             A complete landing page for your business at a fixed price. Agree what goes on it in this chat, then follow
             the work and see a preview before you pay the second half.
           </p>
@@ -64,13 +68,14 @@ export default function Storefront() {
           <div className="flex flex-wrap gap-x-10 gap-y-6 border-t-2 border-b-[1.5px] border-ink pt-6 pb-7">
             <div className="flex-[1_1_280px]">
               <h2 className={H2}>Landing page</h2>
-              <div className="mt-3.5 text-[56px] leading-none font-bold [font-stretch:82%]">
+              <div className="mt-3.5 text-[3.5rem] leading-none font-bold [font-stretch:82%]">
                 {money(SERVICES.landing_page.priceCents, CURRENCY)}
               </div>
               <p className="mt-2">
-                Without VAT. Half now, half after you accept.
-                <br />
-                We aim for a first preview {PROMISES.previewHours} hours after your deposit.
+                Without VAT. You pay half when you accept the job sheet, and half when you accept the finished page.
+              </p>
+              <p className="mt-2">
+                We aim for a first preview {PROMISES.previewHours} hours after your deposit. {REFUND_NOTE}
               </p>
             </div>
             <div className="flex-[1_1_280px]">

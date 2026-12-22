@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
 import { setHold } from '@/lib/hold';
-import { CURRENCY, depositCents, refundDueAt } from '@/lib/offer';
+import { CURRENCY, PROMISES, depositCents, refundDueAt } from '@/lib/offer';
 import { deleteJob, exportJob, findJobs, type DeleteResult } from '@/lib/person-data';
 import { OPEN_STATUSES } from '@/lib/quote';
 import { isProjectId } from '@/lib/project-id';
@@ -12,6 +12,7 @@ import { takeOffline } from '@/lib/site/offline';
 import { builtPage, deliverProject, loadTasks, retryProject, stopReason } from '@/lib/stopped-project';
 import { readBody } from '@/lib/read-body';
 import { getSupabase } from '@/lib/supabase';
+import { addWorkingDays } from '@/lib/working-days';
 
 export const maxDuration = 120;
 
@@ -26,6 +27,8 @@ export type OwnerView = {
   refundAskedAt: string | null;
   refundDueAt: string | null;
   hadPreview: boolean;
+  /** From this moment the client may ask for a refund, as long as there is no preview. */
+  refundFrom: string | null;
   reason: string;
   pageUrl: string | null;
   canRetry: boolean;
@@ -128,6 +131,10 @@ async function show(projectId: string) {
     refundAskedAt: project.refund_requested_at,
     refundDueAt: project.refund_requested_at && refundDueAt(project.refund_requested_at),
     hadPreview: Boolean(project.review_started_at),
+    refundFrom:
+      paid && project.deposit_received_at && !project.review_started_at && PROMISES.refundAfterWorkingDays !== null
+        ? addWorkingDays(project.deposit_received_at, PROMISES.refundAfterWorkingDays).toISOString()
+        : null,
     reason: stopped ? stopReason(tasks) : '',
     pageUrl: project.status === 'ended' ? null : page ?? project.preview_url,
     canRetry: stopped && !project.on_hold && !project.refund_requested_at,

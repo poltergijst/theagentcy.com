@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { AccessForm } from "@/components/access-form";
 import { Answer } from "@/components/portal/answer";
-import { when, day } from "@/components/format";
+import { day, money, when } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
 import { Refund } from "@/components/portal/refund";
@@ -13,7 +13,7 @@ import { Steps } from "@/components/portal/steps";
 import type { PortalView } from "@/lib/portal-view";
 
 const POLL_MS = 5000;
-const H1 = "text-[34px] leading-[1.06] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[50px]";
+const H1 = "text-[2.125rem] leading-[1.06] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[3.125rem]";
 
 type PortalProps = { params: Promise<{ projectId: string }> };
 
@@ -21,7 +21,7 @@ export default function ClientPortal({ params }: PortalProps) {
   return (
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto max-w-[1184px] px-4 py-3 md:px-8">
-        <Link href="/" className="text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
+        <Link href="/" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
           the agentcy
         </Link>
       </header>
@@ -38,6 +38,14 @@ const close = (view: PortalView) =>
   view.emailed
     ? "You can close this page. We'll email you when the preview is ready."
     : "You can close this page and come back to it in this browser.";
+
+const mail = (view: PortalView, about = "the preview") => (view.emailed ? ` We'll email you when ${about} is ready.` : "");
+
+// Left out once the client can use it, because the page then shows the button.
+const refundRight = (view: PortalView) =>
+  view.refundFrom && !view.canAskRefund
+    ? ` If you have no preview by ${day(view.refundFrom)}, you can stop and get your whole deposit back.`
+    : "";
 
 function headline(view: PortalView, backFromStripe: boolean): [string, string] {
   switch (view.stage) {
@@ -65,12 +73,12 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
     case "working":
       return [
         "Your page is being built",
-        `You can read the plan and the text below as soon as they're done. ${close(view)}`,
+        `${view.dueAt ? `We aim to show you the first preview by ${when(view.dueAt)}. ` : ""}${close(view)} You can read the plan and the text below as soon as they're done.`,
       ];
     case "late":
       return [
         "This is taking longer than planned",
-        "We're still working on your page, and what was finished is safe. You don't need to do anything. The preview appears here when it's ready.",
+        `We're still working on your page, and what was finished is safe. You don't need to do anything. The preview appears here when it's ready.${mail(view)}${refundRight(view)}`,
       ];
     case "stopped":
       if (view.previewUrl) {
@@ -81,13 +89,13 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
       }
       return [
         "Your page needs a manual check",
-        "We couldn't finish it automatically, so you can't see it yet. You don't need to do anything. What happens next will appear on this page.",
+        `We couldn't finish it automatically, so we're checking it by hand. You don't need to do anything.${mail(view)}${refundRight(view)}`,
       ];
     case "review":
       if (view.openRequest) {
         return [
           "Not everything fits your job sheet",
-          "We haven't started yet, and this doesn't cost you a change round. Choose how you want to continue.",
+          "We haven't started yet, and you haven't used a change round for this list. Choose how you want to continue.",
         ];
       }
       return [
@@ -97,7 +105,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
     case "changes":
       return [
         "We're working on your changes",
-        `The new preview appears here when it's ready. You have ${view.roundsLeft === 1 ? "1 change round" : `${view.roundsLeft} change rounds`} left after this.`,
+        `The new preview appears here when it's ready.${mail(view, "it")} You have ${view.roundsLeft === 1 ? "1 change round" : `${view.roundsLeft} change rounds`} left after this.`,
       ];
     case "paused":
       return [
@@ -107,7 +115,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
     case "accepted":
       return [
         "You accepted the page",
-        "Next is the second half of the payment. The payment link will appear on this page. Until then your page stays a preview for people who have the link.",
+        `Next is the second half of ${money(view.balanceCents, view.currency)}. You can't pay it yet, and you don't need to do anything now. The payment link will appear on this page. Until then your page stays a preview for people who have the link.`,
       ];
     case "done":
       return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
@@ -122,7 +130,12 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
         `We've stopped the work. We check your request and send your whole deposit back${view.refundDueAt ? ` by ${day(view.refundDueAt)}` : ""}. This page shows when that's done.`,
       ];
     case "ended":
-      return ["This job has ended", "We've stopped all work on it, and you don't need to do anything."];
+      return view.refunded
+        ? [
+            "Your deposit is refunded",
+            `We sent your ${money(view.depositCents, view.currency)} back, and this job has ended. It can take up to 10 working days before you see it on your account. You don't need to do anything.`,
+          ]
+        : ["This job has ended", "We've stopped all work on it. You don't have to pay the second half."];
   }
 }
 
@@ -181,6 +194,12 @@ function Job({ params }: PortalProps) {
     };
   }, [refresh]);
 
+  const [title, body] = view ? headline(view, backFromStripe) : ["", ""];
+  const tab = problem === "no-access" ? "We can't open this job here" : view && `${title}, job ${view.jobNumber}`;
+  useEffect(() => {
+    if (tab) document.title = `${tab} | The agentcy`;
+  }, [tab]);
+
   if (problem === "no-access") {
     return (
       <div className="max-w-[620px]">
@@ -207,7 +226,6 @@ function Job({ params }: PortalProps) {
     );
   }
 
-  const [title, body] = headline(view, backFromStripe);
   const attention = ["stopped", "review", "paused", "held"].includes(view.stage) || view.payment === "mismatch";
 
   return (
@@ -220,9 +238,11 @@ function Job({ params }: PortalProps) {
       )}
       <div className="flex flex-wrap items-start gap-x-10 gap-y-8">
         <div className="flex min-w-0 flex-[999_1_540px] flex-col gap-9 max-md:basis-full">
-          <section aria-live="polite" className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
+          <section className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
+            <div aria-live="polite">
             <h1 ref={heading} tabIndex={-1} className={`${H1} outline-none`}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
+            </div>
             {view.stage === "unpaid" && view.payment === "none" && !backFromStripe && (
               <Link
                 href={`/?project=${projectId}`}

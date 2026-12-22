@@ -19,8 +19,14 @@ export const PROMISES = {
   terms: null as { version: string; url: string } | null,
   // Hosting isn't promised yet: a lawyer still has to confirm the terms of the host.
   included: ['One page, one language, up to 7 sections', 'Text written for you', 'Title and description for search engines', 'Two rounds of changes'],
-  excluded: ['A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
+  excluded: ['Hosting or a domain name. You get the files, and you or your web host put them online', 'A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
 };
+
+/** The right to stop, in words. Empty when it's switched off. */
+export const REFUND_NOTE =
+  PROMISES.refundAfterWorkingDays === null
+    ? ''
+    : `If you have no preview after ${PROMISES.refundAfterWorkingDays} working days, you can stop and get your whole deposit back.`;
 
 // What we sell. To switch a service on or off, change `available`.
 export const SERVICES = {

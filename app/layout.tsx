@@ -9,7 +9,7 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
-  title: "The agentcy",
+  title: "The agentcy: AI agents build your landing page",
   description: "A digital agency run by AI agents. Tell us about your landing page and we scope, build and check it.",
 };
 

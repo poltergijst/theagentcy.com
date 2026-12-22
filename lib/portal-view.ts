@@ -31,6 +31,10 @@ export type PortalView = {
   acceptedAt: string | null;
   /** The first preview took too long, so the client may ask for the deposit back. */
   canAskRefund: boolean;
+  /** From this moment the client may ask for the deposit back, as long as there is no preview. */
+  refundFrom: string | null;
+  /** The deposit was paid back. */
+  refunded: boolean;
   /** The date by which we send the refund that the client asked for. */
   refundDueAt: string | null;
   steps: PortalStep[];
@@ -214,6 +218,14 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,
     acceptedAt,
     canAskRefund: canAskRefund(project, now),
+    refundFrom:
+      ['planning', 'working', 'late', 'stopped'].includes(stage) &&
+      !project.review_started_at &&
+      project.deposit_received_at &&
+      PROMISES.refundAfterWorkingDays !== null
+        ? addWorkingDays(project.deposit_received_at, PROMISES.refundAfterWorkingDays).toISOString()
+        : null,
+    refunded: payments.some((p) => p.outcome === 'refunded'),
     refundDueAt: stage === 'refund' && project.refund_requested_at ? refundDueAt(project.refund_requested_at) : null,
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
