@@ -1,10 +1,18 @@
+// Promises the owner still has to confirm. Change them here and every text follows.
+export const PROMISES = {
+  /** Hours between the deposit and the first preview. */
+  previewHours: 48,
+  /** Where clients can reach a person. Nothing is shown while this is null. */
+  contactEmail: null as string | null,
+};
+
 // What we sell. To switch a service on or off, change `available`.
 export const SERVICES = {
   landing_page: {
     available: true,
     priceCents: 150000,
     description:
-      '($1,500 | 48h delivery): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.',
+      `($1,500 | ${PROMISES.previewHours}h to the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
   },
   saas_mvp: {
     available: false,

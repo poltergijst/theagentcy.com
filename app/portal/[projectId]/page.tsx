@@ -1,283 +1,180 @@
 "use client";
 
-import { Suspense, use, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, use, useEffect, useState } from "react";
+import { when } from "@/components/portal/format";
+import { JobSheet } from "@/components/portal/job-sheet";
+import { Preview } from "@/components/portal/preview";
+import { Steps } from "@/components/portal/steps";
+import type { PortalView } from "@/lib/portal-view";
 
-type Project = {
-  id: string;
-  status: string;
-  scope_json: { project_title?: string } | null;
-};
+const POLL_MS = 5000;
+const H1 = "text-[34px] leading-[1.06] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[50px]";
 
-type AgencyTask = {
-  id: string;
-  assigned_agent: string;
-  status: string;
-  title: string;
-  output_artifact: unknown;
-};
-
-type ProjectMessage = {
-  id: string;
-  sender_role: string;
-  content: string;
-};
-
-type PortalProps = {
-  params: Promise<{ projectId: string }>;
-};
+type PortalProps = { params: Promise<{ projectId: string }> };
 
 export default function ClientPortal({ params }: PortalProps) {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen bg-neutral-950 text-neutral-400 flex items-center justify-center font-mono text-sm">
-          Loading Agentcy Workspace...
-        </div>
-      }
-    >
-      <PortalBoard params={params} />
-    </Suspense>
+    <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
+      <header className="mx-auto max-w-[1184px] px-4 py-3 md:px-8">
+        <Link href="/" className="text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
+          the agentcy
+        </Link>
+      </header>
+      <main className="mx-auto max-w-[1184px] px-4 pt-3 pb-18 md:px-8 md:pt-7">
+        <Suspense fallback={<p>Loading your job.</p>}>
+          <Job params={params} />
+        </Suspense>
+      </main>
+    </div>
   );
 }
 
-function PortalBoard({ params }: PortalProps) {
+function headline(view: PortalView, backFromStripe: boolean): [string, string] {
+  switch (view.stage) {
+    case "unpaid":
+      return backFromStripe
+        ? [
+            "Checking your payment",
+            "Stripe is confirming your deposit. You don't need to pay again, and this page updates by itself.",
+          ]
+        : ["Your deposit isn't paid yet", "Work starts as soon as your deposit is in. Use the payment link in your chat."];
+    case "planning":
+      return ["Your deposit is in, and work has started", "You can close this page and come back to it in this browser."];
+    case "working":
+      return [
+        "Your page is being built",
+        "You can read the plan and the text below as soon as they're done. You can close this page and come back to it in this browser.",
+      ];
+    case "late":
+      return [
+        "This is taking longer than planned",
+        "We're still working on your page, and what was finished is safe. You don't need to do anything. The preview appears here when it's ready.",
+      ];
+    case "stopped":
+      return [
+        "Your page didn't pass our check",
+        "It's not good enough to show you yet, so it needs a manual check. You don't need to do anything. What happens next will appear on this page.",
+      ];
+    case "review":
+      return [
+        "Your page is ready for you to check",
+        "Try it on your phone and on a computer. Read the dates, prices and claims carefully, because AI can get facts wrong.",
+      ];
+    case "done":
+      return ["Your page is yours", "Everything is accepted and paid."];
+  }
+}
+
+function Job({ params }: PortalProps) {
   const { projectId } = use(params);
-  const [project, setProject] = useState<Project | null>(null);
-  const [tasks, setTasks] = useState<AgencyTask[]>([]);
-  const [messages, setMessages] = useState<ProjectMessage[]>([]);
-  const [runningWorker, setRunningWorker] = useState(false);
-  const [simulatingPayment, setSimulatingPayment] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fetchBoard = useCallback(async () => {
-    const response = await fetch(`/api/portal/${projectId}`);
-    const board = await response.json();
-    if (!response.ok) {
-      throw new Error(board.error || "Unable to load project data.");
-    }
-
-    setProject(board.project);
-    setTasks(board.tasks);
-    setMessages(board.messages);
-    setError(null);
-  }, [projectId]);
+  const backFromStripe = useSearchParams().get("paid") === "true";
+  const [view, setView] = useState<PortalView | null>(null);
+  const [loadedAt, setLoadedAt] = useState("");
+  const [problem, setProblem] = useState<"none" | "offline" | "no-access">("none");
 
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
 
-    const loadBoard = async () => {
+    // Waits for each answer before asking again, so a slow server gets no pile of requests.
+    const load = async () => {
+      let next: typeof problem = "none";
       try {
-        await fetchBoard();
-      } catch (loadError) {
-        if (active) {
-          setError(
-            loadError instanceof Error
-              ? loadError.message
-              : "Unable to load project data."
-          );
+        const response = await fetch(`/api/portal/${projectId}`);
+        if (response.status === 404) next = "no-access";
+        else if (!response.ok) next = "offline";
+        else {
+          const latest: PortalView = await response.json();
+          if (!active) return;
+          setView(latest);
+          setLoadedAt(new Date().toISOString());
         }
+      } catch {
+        next = "offline";
       }
+      if (!active) return;
+      setProblem(next);
+      if (next !== "no-access") timer = setTimeout(load, POLL_MS);
     };
 
-    void loadBoard();
-    const interval = setInterval(() => void loadBoard(), 5000);
-
+    void load();
     return () => {
       active = false;
-      clearInterval(interval);
+      clearTimeout(timer);
     };
-  }, [fetchBoard]);
+  }, [projectId]);
 
-  const triggerNextAgentStep = async () => {
-    setRunningWorker(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/worker/execute", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId }),
-      });
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Unable to run the next agent step.");
-      }
-
-      await fetchBoard();
-    } catch (workerError) {
-      setError(
-        workerError instanceof Error
-          ? workerError.message
-          : "Unable to run the next agent step."
-      );
-    } finally {
-      setRunningWorker(false);
-    }
-  };
-
-  const simulatePayment = async () => {
-    setSimulatingPayment(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/dev/simulate-payment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId }),
-      });
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Unable to simulate the deposit.");
-      }
-
-      await fetchBoard();
-    } catch (paymentError) {
-      setError(
-        paymentError instanceof Error
-          ? paymentError.message
-          : "Unable to simulate the deposit."
-      );
-    } finally {
-      setSimulatingPayment(false);
-    }
-  };
-
-  if (!project) {
+  if (problem === "no-access") {
     return (
-      <div className="min-h-screen bg-neutral-950 text-neutral-400 flex items-center justify-center font-mono text-sm">
-        {error
-          ? `Unable to load Agentcy Workspace: ${error}`
-          : "Loading Agentcy Workspace..."}
+      <div className="max-w-[620px]">
+        <h1 className={H1}>We can&apos;t open this job here</h1>
+        <p className="mt-4 text-lg">
+          A job opens only in the browser you started it in. Open this page there, or{" "}
+          <Link href="/" className="font-semibold underline">
+            start a new job
+          </Link>
+          .
+        </p>
       </div>
     );
   }
 
+  if (!view) {
+    return (
+      <p role="status">
+        {problem === "offline" ? "We can't load your job right now. This page keeps trying." : "Loading your job."}
+      </p>
+    );
+  }
+
+  const [title, body] = headline(view, backFromStripe);
+  const attention = view.stage === "stopped" || view.stage === "review";
+
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 p-6 md:p-12">
-      <div className="max-w-6xl mx-auto space-y-8">
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800 pb-6">
-          <div>
-            <div className="text-xs font-mono text-emerald-400 uppercase tracking-wider mb-1">
-              Project ID // {project.id.slice(0, 8)}
-            </div>
-            <h1 className="text-2xl md:text-3xl font-bold">
-              {project.scope_json?.project_title || "New Agency Engagement"}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="px-3 py-1.5 rounded-full text-xs font-mono uppercase bg-neutral-900 border border-neutral-700">
-              Status:{" "}
-              <strong className="text-emerald-400">{project.status}</strong>
-            </span>
-            {process.env.NODE_ENV === "development" &&
-              project.status === "awaiting_payment" && (
-              <button
-                onClick={simulatePayment}
-                disabled={simulatingPayment}
-                className="bg-amber-400 hover:bg-amber-300 disabled:opacity-50 text-neutral-950 font-semibold text-xs px-4 py-2 rounded-lg transition"
-              >
-                {simulatingPayment
-                  ? "Simulating Deposit..."
-                  : "⚡ Simulate Deposit (Test Kickoff)"}
-              </button>
-            )}
-            <button
-              onClick={triggerNextAgentStep}
-              disabled={runningWorker || project.status !== "in_progress"}
-              className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-neutral-950 font-semibold text-xs px-4 py-2 rounded-lg transition"
-            >
-              {runningWorker ? "Agent Working..." : "▶ Run Next Autonomous Step"}
-            </button>
-          </div>
-        </header>
-
-        {error && (
-          <p role="alert" className="text-sm text-red-400">
-            {error}
-          </p>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          <section className="lg:col-span-2 space-y-4">
-            <h2 className="text-sm font-mono uppercase tracking-wider text-neutral-400">
-              Autonomous Squad Backlog (
-              {tasks.filter((task) => task.status === "completed").length}/
-              {tasks.length} Done)
-            </h2>
-
-            {tasks.length === 0 ? (
-              <div className="bg-neutral-900/60 border border-neutral-800 rounded-xl p-8 text-sm text-neutral-400">
-                Waiting for kickoff deposit confirmation to generate Product Owner backlog...
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {tasks.map((task) => (
-                  <div
-                    key={task.id}
-                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-5 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono uppercase px-2.5 py-0.5 rounded bg-neutral-800 text-emerald-400">
-                        @{task.assigned_agent}
-                      </span>
-                      <span
-                        className={`text-xs font-mono uppercase ${
-                          task.status === "completed"
-                            ? "text-emerald-400"
-                            : task.status === "running"
-                              ? "text-amber-400 animate-pulse"
-                              : task.status === "failed"
-                                ? "text-red-400"
-                                : "text-neutral-500"
-                        }`}
-                      >
-                        ● {task.status}
-                      </span>
-                    </div>
-
-                    <div className="font-medium text-neutral-100">
-                      {task.title}
-                    </div>
-
-                    {Boolean(task.output_artifact) && (
-                      <details className="text-xs bg-neutral-950 border border-neutral-800 rounded-lg p-3">
-                        <summary className="cursor-pointer font-mono text-emerald-400">
-                          View Generated Deliverable &amp; QA Result
-                        </summary>
-                        <pre className="mt-3 overflow-x-auto text-neutral-300 whitespace-pre-wrap">
-                          {JSON.stringify(task.output_artifact, null, 2)}
-                        </pre>
-                      </details>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="space-y-4">
-            <h2 className="text-sm font-mono uppercase tracking-wider text-neutral-400">
-              Agency Comms Log
-            </h2>
-            <div className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 space-y-3 max-h-[600px] overflow-y-auto">
-              {messages.map((message) => (
-                <div
-                  key={message.id}
-                  className="bg-neutral-950 border border-neutral-800/80 rounded-lg p-3"
-                >
-                  <div className="text-[11px] font-mono uppercase text-emerald-400 mb-1">
-                    {message.sender_role}
-                  </div>
-                  <p className="text-xs text-neutral-300 leading-relaxed">
-                    {message.content}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </section>
+    <>
+      {problem === "offline" && (
+        <div role="alert" className="mb-6 rounded-[3px] border-[1.5px] border-ink bg-white px-5 py-3.5">
+          <strong>We can&apos;t load the latest status.</strong> This is how your job looked at {when(loadedAt)}. The
+          work itself isn&apos;t affected, and this page keeps trying.
         </div>
+      )}
+      <div className="flex flex-wrap items-start gap-x-10 gap-y-8">
+        <div className="flex min-w-0 flex-[999_1_540px] flex-col gap-9 max-md:basis-full">
+          <section aria-live="polite" className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
+            <h1 className={H1}>{title}</h1>
+            <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
+            {attention && view.contactEmail && (
+              <p className="mt-3">
+                Questions? Write to{" "}
+                <a href={`mailto:${view.contactEmail}`} className="font-semibold underline">
+                  {view.contactEmail}
+                </a>{" "}
+                and mention job {view.jobNumber}.
+              </p>
+            )}
+          </section>
+
+          {view.previewUrl && <Preview url={view.previewUrl} />}
+          {view.steps.length > 0 && <Steps steps={view.steps} />}
+
+          {view.updates.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-lg font-bold">Updates</h2>
+              <ul className="flex flex-col gap-3.5">
+                {view.updates.map((update) => (
+                  <li key={update.id} className="flex flex-wrap gap-x-5">
+                    <span className="flex-[0_0_110px] text-quiet">{when(update.at)}</span>
+                    <span className="max-w-[560px] flex-[1_1_280px]">{update.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+        <JobSheet view={view} />
       </div>
-    </main>
+    </>
   );
 }

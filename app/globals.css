@@ -10,6 +10,15 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-sheet: var(--font-archivo), Arial, sans-serif;
+
+  /* Each paper color has one meaning: sheet is the job sheet, turn asks for attention. */
+  --color-ink: #17205c;
+  --color-quiet: #4a5488;
+  --color-sheet: #ffdc3d;
+  --color-turn: #ffc6d6;
+  --color-paper: #e6ecf7;
+  --color-line: #c9d3ea;
 }
 
 @media (prefers-color-scheme: dark) {

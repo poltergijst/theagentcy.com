@@ -59,7 +59,7 @@ export async function planProject(projectId: string): Promise<boolean> {
       const { error: messageError } = await supabase.from('messages').insert({
         project_id: projectId,
         sender_role: 'pm_agent',
-        content: 'We could not plan your project automatically. It needs a manual check before work can start.',
+        content: "We couldn't plan your page automatically. It needs a manual check before work can start.",
       });
       if (messageError) throw messageError;
     }

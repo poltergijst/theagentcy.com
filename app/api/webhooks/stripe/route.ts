@@ -138,7 +138,7 @@ async function startPaidProject(
       project_id: projectId,
       sender_role: "pm_agent",
       content:
-        "Deposit confirmed. I have briefed the Product Owner and assigned your dedicated agent squad. Work is starting now.",
+        "We received your deposit and started work.",
     });
     // The payment counts, so a missing message must not stop the work.
     if (messageError) console.error("Unable to post the deposit message.", messageError);

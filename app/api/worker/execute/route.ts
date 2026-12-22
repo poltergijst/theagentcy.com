@@ -180,8 +180,8 @@ async function finishProject(projectId: string, blocked = false) {
     project_id: projectId,
     sender_role: 'pm_agent',
     content: failed
-      ? 'Part of your project did not pass our automated checks. It needs a manual check before we hand it over.'
-      : 'All sprint tickets have passed automated QA! Your deliverables are ready for review right here in your portal.',
+      ? "Your page didn't pass our check. It needs a manual check before we can show it to you."
+      : 'The first preview is ready.',
   });
   if (messageError) throw messageError;
 }

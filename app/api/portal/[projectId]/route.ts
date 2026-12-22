@@ -1,4 +1,5 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
+import { toPortalView } from '@/lib/portal-view';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { isStuck } from '@/lib/stuck-tasks';
 import { getSupabase } from '@/lib/supabase';
@@ -15,21 +16,30 @@ export async function GET(
     }
 
     const supabase = getSupabase();
-    const [tasks, messages] = await Promise.all([
+    const [tasks, messages, payments] = await Promise.all([
       supabase
         .from('agency_tasks')
-        .select('id, assigned_agent, status, title, output_artifact, started_at')
+        .select('id, title, status, input_artifact, output_artifact, started_at')
         .eq('project_id', project.id)
         .order('position', { ascending: true })
         .order('created_at', { ascending: true }),
+      // Only our own updates. The sales chat has its own page.
       supabase
         .from('messages')
-        .select('id, sender_role, content')
+        .select('id, content, created_at')
         .eq('project_id', project.id)
+        .eq('sender_role', 'pm_agent')
         .order('created_at', { ascending: true }),
+      supabase
+        .from('payment_events')
+        .select('created_at')
+        .eq('project_id', project.id)
+        .eq('outcome', 'started')
+        .limit(1),
     ]);
     if (tasks.error) throw tasks.error;
     if (messages.error) throw messages.error;
+    if (payments.error) throw payments.error;
 
     // The worker calls itself after each task. When the server stopped midway that chain
     // is broken, so restart it from here. Claims keep two workers off the same task.
@@ -44,11 +54,12 @@ export async function GET(
     }
 
     return NextResponse.json(
-      {
-        project: { id: project.id, status: project.status, scope_json: project.scope_json },
+      toPortalView({
+        project,
         tasks: tasks.data,
         messages: messages.data,
-      },
+        paidAt: payments.data[0]?.created_at ?? null,
+      }),
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
