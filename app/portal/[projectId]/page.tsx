@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, use, useEffect, useState } from "react";
-import { when } from "@/components/portal/format";
+import { when } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
 import { Steps } from "@/components/portal/steps";
@@ -39,7 +39,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
             "Checking your payment",
             "Stripe is confirming your deposit. You don't need to pay again, and this page updates by itself.",
           ]
-        : ["Your deposit isn't paid yet", "Work starts as soon as your deposit is in. Use the payment link in your chat."];
+        : ["Your deposit isn't paid yet", "Work starts as soon as your deposit is in. Read your job sheet and accept it to pay."];
     case "planning":
       return ["Your deposit is in, and work has started", "You can close this page and come back to it in this browser."];
     case "working":
@@ -63,7 +63,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
         "Try it on your phone and on a computer. Read the dates, prices and claims carefully, because AI can get facts wrong.",
       ];
     case "done":
-      return ["Your page is yours", "Everything is accepted and paid."];
+      return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
   }
 }
 
@@ -145,6 +145,14 @@ function Job({ params }: PortalProps) {
           <section aria-live="polite" className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
             <h1 className={H1}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
+            {view.stage === "unpaid" && !backFromStripe && (
+              <Link
+                href={`/?project=${projectId}`}
+                className="mt-5 inline-flex min-h-13 items-center rounded-md bg-ink px-5.5 font-bold text-white"
+              >
+                Go to my job sheet
+              </Link>
+            )}
             {attention && view.contactEmail && (
               <p className="mt-3">
                 Questions? Write to{" "}

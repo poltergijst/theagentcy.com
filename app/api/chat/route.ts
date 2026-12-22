@@ -1,27 +1,47 @@
+import { randomUUID } from 'node:crypto';
+import { GoogleGenAI } from '@google/genai';
 import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
-import { GoogleGenAI } from '@google/genai';
 import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
-import { MAX_MESSAGE_LENGTH, allowChatMessage } from '@/lib/chat-limits';
-import { CURRENCY, SERVICES, depositCents, isAvailable } from '@/lib/offer';
+import { MAX_MESSAGE_LENGTH, chatBlockedUntil } from '@/lib/chat-limits';
+import { SERVICES, isAvailable } from '@/lib/offer';
 import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
+import { OPEN_STATUSES, closeQuote, texts, toSheet } from '@/lib/quote';
 import { getSupabase } from '@/lib/supabase';
 
-// Before payment. After it, a new quote would reset work that is paid for.
-const OPEN_STATUSES = ['discovery', 'quoted', 'awaiting_payment'];
+type Scope = Record<string, unknown>;
 
-/** Makes a payment link unusable. Returns false when the client has already paid with it. */
-async function closeQuote(stripe: Stripe, sessionId: string) {
+const refuse = (status: number, error: string, extra = {}) =>
+  NextResponse.json({ error, ...extra }, { status });
+const alreadyStarted = () =>
+  refuse(409, 'We already received a payment for this job. Follow it on your job page.', { started: true });
+
+/** Returns the conversation, so that a client can continue after leaving the page. */
+export async function GET(req: NextRequest) {
   try {
-    await stripe.checkout.sessions.expire(sessionId);
-    return true;
+    const project = await authorizeProject(req, req.nextUrl.searchParams.get('projectId'));
+    if (!project) return refuse(404, 'Project not found.');
+
+    const { data, error } = await getSupabase()
+      .from('messages')
+      .select('sender_role, content')
+      .eq('project_id', project.id)
+      .in('sender_role', ['client', 'sales_agent'])
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+
+    return NextResponse.json(
+      {
+        started: !OPEN_STATUSES.includes(project.status),
+        messages: data.map((m) => ({ role: m.sender_role, content: m.content })),
+        sheet: toSheet(project.scope_json, project.status, project.quoted_amount_cents),
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
-    // Only an open session can expire, so find out what this one is.
-    const { status } = await stripe.checkout.sessions.retrieve(sessionId);
-    if (status === 'expired') return true;
-    if (status === 'complete') return false;
-    throw error;
+    console.error('Unable to load the chat.', error);
+    return refuse(500, 'Unable to load your conversation.');
   }
 }
 
@@ -30,177 +50,127 @@ export async function POST(req: NextRequest) {
     return await handleChat(req);
   } catch (error) {
     console.error('Chat request failed.', error);
-    return NextResponse.json(
-      { error: 'The Account Executive is unavailable. Please try again.' },
-      { status: 500 }
-    );
+    return refuse(500, "The sales agent isn't responding.");
   }
 }
 
-async function handleChat(req: NextRequest) {
-  const { projectId, message, clientEmail } = await req.json();
-
-  if (typeof message !== 'string' || !message.trim()) {
-    return NextResponse.json({ error: 'message is required' }, { status: 400 });
+/** Splits the agent's answer into the reply for the client and the job sheet. */
+function readAnswer(answer: string): { reply: string; scope: Scope | null } {
+  const [reply, block] = answer.split('<SCOPE_UPDATE>');
+  let scope: Scope | null = null;
+  if (block) {
+    try {
+      const parsed: unknown = JSON.parse(block.split('</SCOPE_UPDATE>')[0]);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) scope = parsed as Scope;
+    } catch (error) {
+      // The reply is still useful. The next answer brings a new sheet.
+      console.error('The sales agent returned an unreadable job sheet.', error);
+    }
   }
+  return { reply: reply.trim(), scope };
+}
+
+async function handleChat(req: NextRequest) {
+  const { projectId, message } = await req.json();
+
+  if (typeof message !== 'string' || !message.trim()) return refuse(400, 'message is required');
   if (message.length > MAX_MESSAGE_LENGTH) {
-    return NextResponse.json(
-      { error: `Please keep a message under ${MAX_MESSAGE_LENGTH} characters.` },
-      { status: 400 }
-    );
+    return refuse(400, `Please keep a message under ${MAX_MESSAGE_LENGTH} characters.`);
   }
 
   const supabase = getSupabase();
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const existing = projectId ? await authorizeProject(req, projectId) : null;
+  if (projectId && !existing) return refuse(404, 'Project not found.');
+  if (existing && !OPEN_STATUSES.includes(existing.status)) return alreadyStarted();
 
-  // 1. Load the project this browser has access to, or start a new one
-  let project: { id: string; status: string; access_token: string; stripe_session_id: string | null };
-  const alreadyPaid = () =>
-    NextResponse.json(
-      { error: 'We already received a payment for this project. Follow it in your portal.' },
-      { status: 409 }
-    );
-  const tooMany = () =>
-    NextResponse.json(
-      { error: 'You have reached the message limit. Please try again later.' },
-      { status: 429 }
-    );
-  if (projectId) {
-    const existing = await authorizeProject(req, projectId);
-    if (!existing) {
-      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
-    }
-    // A new quote would reset a project that is already paid for.
-    if (!OPEN_STATUSES.includes(existing.status)) {
-      return NextResponse.json(
-        { error: 'This project has already started. Follow it in your portal.' },
-        { status: 409 }
-      );
-    }
-    if (!(await allowChatMessage(req, existing.id))) return tooMany();
-    project = existing;
-  } else {
-    if (!(await allowChatMessage(req))) return tooMany();
-    const { data: newProj, error: projectError } = await supabase
-      .from('projects')
-      .insert({ client_email: clientEmail || null, status: 'discovery' })
-      .select('id, status, access_token, stripe_session_id')
-      .single();
-    if (projectError) throw projectError;
-    project = newProj;
+  const retryAt = await chatBlockedUntil(req, existing?.id);
+  if (retryAt) return refuse(429, "You've reached the message limit.", { retryAt });
+
+  let history: { sender_role: string; content: string }[] = [];
+  if (existing) {
+    const { data, error } = await supabase
+      .from('messages')
+      .select('sender_role, content')
+      .eq('project_id', existing.id)
+      .order('created_at', { ascending: true });
+    if (error) throw error;
+    history = data;
   }
-  const activeProjectId = project.id;
 
-  // 2. Save client message
-  const { error: messageError } = await supabase.from('messages').insert({
-    project_id: activeProjectId,
-    sender_role: 'client',
-    content: message,
-  });
-  if (messageError) throw messageError;
-
-  // 3. Fetch conversation history
-  const { data: history } = await supabase
-    .from('messages')
-    .select('sender_role, content')
-    .eq('project_id', activeProjectId)
-    .order('created_at', { ascending: true });
-
-  const formattedHistory = (history || [])
-    .map((m) => `${m.sender_role.toUpperCase()}: ${m.content}`)
-    .join('\n');
-
-  // 4. Run Sales Agent
-  const response = await ai.models.generateContent({
+  // Nothing is saved before the agent answers, so sending a failed message again doesn't double it.
+  const response = await new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }).models.generateContent({
     model: AGENT_MODEL,
-    contents: `${AGENT_PROMPTS.SALES_EXECUTIVE}\n\nCONVERSATION:\n${formattedHistory}`,
+    contents: `${AGENT_PROMPTS.SALES_EXECUTIVE}\n\nCONVERSATION:\n${[...history, { sender_role: 'client', content: message }]
+      .map((m) => `${m.sender_role.toUpperCase()}: ${m.content}`)
+      .join('\n')}`,
   });
+  const answer = readAnswer(response.text ?? '');
+  let { reply, scope } = answer;
+  if (!reply && !scope) throw new Error('The sales agent returned an empty answer.');
 
-  const rawText = response.text || '';
-  let cleanReply = rawText;
-  let paymentUrl: string | null = null;
-  let scopeData = null;
+  let ready = scope?.ready_to_quote === true;
+  if (ready && !isAvailable(scope?.service_track)) {
+    console.error(`Refused a quote for an unavailable service: ${scope?.service_track}`);
+    reply = "That service isn't available yet. I can make a landing page for you if that helps.";
+    scope = null;
+    ready = false;
+  } else if (ready && !texts(scope?.deliverables).length) {
+    ready = false; // Nothing to accept yet.
+  }
+  reply ||= 'I updated your job sheet. Is anything wrong or missing?';
 
-  // 5. Parse structured scope if Sales Agent is ready to quote
-  const scopeMatch = rawText.match(/<SCOPE_UPDATE>([\s\S]*?)<\/SCOPE_UPDATE>/);
-  if (scopeMatch) {
-    cleanReply = rawText.replace(scopeMatch[0], '').trim();
-    scopeData = JSON.parse(scopeMatch[1]);
+  let project = existing;
+  if (!project) {
+    const { data, error } = await supabase
+      .from('projects')
+      .insert({ status: 'discovery' })
+      .select('id, status, scope_json, access_token, stripe_session_id, quoted_amount_cents, planning_started_at, preview_url, updated_at')
+      .single();
+    if (error) throw error;
+    project = data;
+  }
+  if (!project) throw new Error('The project was not created.');
 
-    const track: unknown = scopeData.service_track;
-
-    if (scopeData.ready_to_quote && !isAvailable(track)) {
-      console.error(`Refused a quote for an unavailable service: ${track}`);
-      cleanReply = "That service isn't available yet. I can scope a landing page for you if that helps.";
-      scopeData = null;
-    } else if (scopeData.ready_to_quote && isAvailable(track)) {
-      // Never trust a price written by the model: a client can talk it down.
-      const { priceCents } = SERVICES[track];
-      scopeData.price_cents = priceCents;
-
-      // Finance Agent: Generate Stripe Checkout Link (50% Deposit)
-      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-      // The old link must stop working, or it could pay for this new scope.
-      if (project.stripe_session_id && !(await closeQuote(stripe, project.stripe_session_id))) {
-        return alreadyPaid();
-      }
-
-      const session = await stripe.checkout.sessions.create({
-        mode: 'payment',
-        line_items: [
-          {
-            price_data: {
-              currency: CURRENCY,
-              product_data: {
-                name: `The agentcy — ${scopeData.project_title} (50% Kickoff Deposit)`,
-                description: scopeData.summary,
-              },
-              unit_amount: depositCents(priceCents),
-            },
-            quantity: 1,
-          },
-        ],
-        metadata: { projectId: activeProjectId },
-        success_url: `${process.env.NEXT_PUBLIC_SITE_URL}/portal/${activeProjectId}?paid=true`,
-        cancel_url: `${process.env.NEXT_PUBLIC_SITE_URL}/?project=${activeProjectId}`,
-      });
-
-      paymentUrl = session.url;
-
-      const { data: quoted, error: quoteError } = await supabase
-        .from('projects')
-        .update({
-          service_track: track,
-          scope_json: scopeData,
-          quoted_amount_cents: priceCents,
-          stripe_session_id: session.id,
-          status: 'awaiting_payment',
-        })
-        .eq('id', activeProjectId)
-        .in('status', OPEN_STATUSES)
-        .select('id');
-      if (quoteError) throw quoteError;
-      if (!quoted.length) {
-        await closeQuote(stripe, session.id);
-        return alreadyPaid();
-      }
+  let sheet = toSheet(project.scope_json, project.status, project.quoted_amount_cents);
+  // A complete sheet stays as it is until the agent has a new complete one.
+  if (scope && (ready || project.status === 'discovery')) {
+    // The old link must stop working, or it could pay for this new scope.
+    if (
+      project.stripe_session_id &&
+      !(await closeQuote(new Stripe(process.env.STRIPE_SECRET_KEY!), project.stripe_session_id))
+    ) {
+      return alreadyStarted();
     }
+
+    const track = scope.service_track;
+    // Never trust a price written by the model: a client can talk it down.
+    const priceCents = ready && isAvailable(track) ? SERVICES[track].priceCents : 0;
+    const status = ready ? 'quoted' : 'discovery';
+    const scopeJson = { ...scope, price_cents: priceCents, quote_id: ready ? randomUUID() : null };
+    const { data: saved, error } = await supabase
+      .from('projects')
+      .update({
+        scope_json: scopeJson,
+        status,
+        quoted_amount_cents: priceCents,
+        stripe_session_id: null,
+        ...(ready ? { service_track: track } : {}),
+      })
+      .eq('id', project.id)
+      .in('status', OPEN_STATUSES)
+      .select('id');
+    if (error) throw error;
+    if (!saved.length) return alreadyStarted();
+    sheet = toSheet(scopeJson, status, priceCents);
   }
 
-  // 6. Save Sales Agent reply
-  await supabase.from('messages').insert({
-    project_id: activeProjectId,
-    sender_role: 'sales_agent',
-    content: cleanReply,
-    metadata: paymentUrl ? { payment_url: paymentUrl, scope: scopeData } : {},
-  });
+  // One after the other, because the time of saving sets the order.
+  for (const [sender_role, content] of [['client', message], ['sales_agent', reply]]) {
+    const { error } = await supabase.from('messages').insert({ project_id: project.id, sender_role, content });
+    if (error) throw error;
+  }
 
-  const res = NextResponse.json({
-    projectId: activeProjectId,
-    reply: cleanReply,
-    paymentUrl,
-    scope: scopeData,
-  });
+  const res = NextResponse.json({ projectId: project.id, reply, sheet });
   grantProjectAccess(res, project);
   return res;
 }

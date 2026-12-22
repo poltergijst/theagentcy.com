@@ -115,3 +115,21 @@ create table if not exists project_files (
 );
 alter table project_files enable row level security;
 grant all on project_files to service_role;
+
+-- What each client agreed to, and when. Rows are only added, never changed.
+create table if not exists scope_acceptances (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  quote_id uuid not null,
+  scope_json jsonb not null,
+  price_cents integer not null,
+  currency text not null,
+  terms_version text,
+  buyer_condition text,
+  buyer jsonb not null,
+  conditions jsonb not null,
+  accepted_at timestamp with time zone not null default now()
+);
+alter table scope_acceptances enable row level security;
+revoke all on scope_acceptances from service_role;
+grant select, insert on scope_acceptances to service_role;

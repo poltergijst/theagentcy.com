@@ -23,8 +23,8 @@ function visitorKey(req: NextRequest) {
   return `visitor:${hash}`;
 }
 
-/** Counts this message, and returns false when a limit is reached. Throws when it cannot count. */
-export async function allowChatMessage(req: NextRequest, projectId?: string) {
+/** Counts this message. Returns when to try again if a limit is reached, otherwise null. Throws when it cannot count. */
+export async function chatBlockedUntil(req: NextRequest, projectId?: string): Promise<string | null> {
   const limits: [key: string, max: number, windowSeconds: number][] = [
     [visitorKey(req), VISITOR_PER_HOUR, HOUR],
     ...(projectId ? [[`project:${projectId}`, PROJECT_PER_DAY, DAY] as [string, number, number]] : []),
@@ -38,7 +38,10 @@ export async function allowChatMessage(req: NextRequest, projectId?: string) {
       window_seconds: windowSeconds,
     });
     if (error) throw error;
-    if (data > max) return false;
+    if (data > max) {
+      const windowMs = windowSeconds * 1000;
+      return new Date((Math.floor(Date.now() / windowMs) + 1) * windowMs).toISOString();
+    }
   }
-  return true;
+  return null;
 }

@@ -1,148 +1,122 @@
-'use client';
+import { money } from "@/components/format";
+import { Order } from "@/components/storefront/order";
+import { CURRENCY, PROMISES, SERVICES } from "@/lib/offer";
 
-import { useState } from 'react';
+const H2 = "text-[34px] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
+const H3 = "text-[19px] font-bold";
+const GAP = "pt-14 md:pt-22";
 
-export default function AgentcyHome() {
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState([
-    {
-      role: 'sales_agent',
-      content:
-        "Welcome to The agentcy. I'm your Account Executive. Tell me about the landing page you want to launch, and our autonomous team will scope and build it.",
-      paymentUrl: null as string | null,
-    },
-  ]);
+const STAGES = [
+  ["Agree", "The sales agent asks questions and fills in the job sheet. You accept it and pay half."],
+  ["Make", "AI agents plan the page, write the text and build it. You follow the steps on your own job page."],
+  ["Check", "We check the links, the speed on a phone and the accessibility before you see the page."],
+  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the rest and get the files."],
+];
 
-  const sendMessage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!input.trim() || loading) return;
+const NOTES = [
+  [
+    "AI does the work.",
+    `The sales agent and the makers are software.${
+      PROMISES.contactEmail ? ` For anything they can't solve, write to ${PROMISES.contactEmail}.` : ""
+    }`,
+  ],
+  [
+    "AI makes mistakes.",
+    "Our checks catch some of them. Read the facts, prices and claims on your page yourself before you accept it.",
+  ],
+  ...(PROMISES.buyerCondition ? [["For businesses.", PROMISES.buyerNote]] : []),
+  ["We're new.", "We have no client stories to show you yet, so judge us on the job sheet and the work."],
+];
 
-    const userMsg = input;
-    setInput('');
-    setMessages((prev) => [...prev, { role: 'client', content: userMsg, paymentUrl: null }]);
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectId, message: userMsg }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setMessages((prev) => [
-          ...prev,
-          { role: 'sales_agent', content: data.error, paymentUrl: null },
-        ]);
-        return;
-      }
-      if (data.projectId) setProjectId(data.projectId);
-
-      setMessages((prev) => [
-        ...prev,
-        { role: 'sales_agent', content: data.reply, paymentUrl: data.paymentUrl },
-      ]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'sales_agent',
-          content: 'Something went wrong on our side. Please send that again.',
-          paymentUrl: null,
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
+export default function Storefront() {
   return (
-    <main className="min-h-screen bg-neutral-950 text-neutral-100 flex flex-col items-center px-6 py-16">
-      {/* Header */}
-      <header className="max-w-4xl w-full flex justify-between items-center mb-16">
-        <div className="text-xl font-bold tracking-tight">
-          the <span className="text-emerald-400">agentcy</span>
-        </div>
-        <span className="text-xs font-mono uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-3 py-1 rounded-full">
-          ● Autonomous Squads Online
-        </span>
+    <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
+      <header className="mx-auto flex max-w-[1184px] flex-wrap items-center justify-between gap-x-6 px-4 py-3 md:px-8">
+        <a href="#top" className="text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
+          the agentcy
+        </a>
+        <nav aria-label="Main" className="flex flex-wrap gap-x-6 font-medium">
+          <a href="#prices" className="leading-11">
+            Price
+          </a>
+          <a href="#how" className="leading-11">
+            How it works
+          </a>
+        </nav>
       </header>
 
-      {/* Hero */}
-      <section className="max-w-3xl text-center mb-12">
-        <h1 className="text-4xl md:text-6xl font-bold tracking-tight mb-4">
-          A full-service digital agency. <span className="text-neutral-400">Zero humans in the loop.</span>
-        </h1>
-        <p className="text-neutral-400 text-lg">
-          Pitch your idea to our Account Executive. Once approved, our autonomous PO, Architect, Dev, QA, and Growth agents build and ship it.
-        </p>
-      </section>
-
-      {/* Live Sales Terminal */}
-      <section className="max-w-3xl w-full bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden shadow-2xl">
-        <div className="bg-neutral-950 px-5 py-3 border-b border-neutral-800 flex items-center justify-between">
-          <span className="text-xs font-mono text-neutral-400">AGENT-01 // ACCOUNT EXECUTIVE</span>
-          {projectId && (
-            <a
-              href={`/portal/${projectId}`}
-              className="text-xs font-mono text-emerald-400 hover:underline"
-            >
-              Open Live Agency Board →
-            </a>
-          )}
+      <main id="top" className="mx-auto max-w-[1184px] px-4 md:px-8">
+        <div className="max-w-[900px] pt-5 pb-6 md:py-9">
+          <h1 className="text-[34px] leading-[1.02] font-bold tracking-[-0.03em] text-balance [font-stretch:112%] md:text-[68px]">
+            Describe your page.
+            <br />
+            AI agents build it.
+          </h1>
+          <p className="mt-4.5 max-w-[640px] text-[19px]">
+            A complete landing page for your business at a fixed price. Agree what goes on it in this chat, then follow
+            the work and see a preview before you pay the second half.
+          </p>
         </div>
 
-        <div className="h-96 overflow-y-auto p-6 space-y-4">
-          {messages.map((m, idx) => (
-            <div
-              key={idx}
-              className={`flex flex-col ${m.role === 'client' ? 'items-end' : 'items-start'}`}
-            >
-              <div
-                className={`max-w-[80%] rounded-xl px-4 py-3 text-sm leading-relaxed ${
-                  m.role === 'client'
-                    ? 'bg-emerald-500 text-neutral-950 font-medium'
-                    : 'bg-neutral-800 text-neutral-100'
-                }`}
-              >
-                {m.content}
+        <Order />
+
+        <section id="prices" className={GAP}>
+          <div className="flex flex-wrap gap-x-10 gap-y-6 border-t-2 border-b-[1.5px] border-ink pt-6 pb-7">
+            <div className="flex-[1_1_280px]">
+              <h2 className={H2}>Landing page</h2>
+              <div className="mt-3.5 text-[56px] leading-none font-bold [font-stretch:82%]">
+                {money(SERVICES.landing_page.priceCents, CURRENCY)}
               </div>
-              {m.paymentUrl && (
-                <a
-                  href={m.paymentUrl}
-                  className="mt-2 inline-block bg-emerald-400 hover:bg-emerald-300 text-neutral-950 font-semibold text-xs px-4 py-2.5 rounded-lg transition"
-                >
-                  Approve Scope & Pay 50% Kickoff Deposit →
-                </a>
-              )}
+              <p className="mt-2">
+                Without VAT. Half now, half after you accept.
+                <br />
+                We aim for a first preview {PROMISES.previewHours} hours after your deposit.
+              </p>
             </div>
-          ))}
-          {loading && (
-            <div className="text-xs font-mono text-neutral-500 animate-pulse">
-              Account Executive is scoping...
+            <div className="flex-[1_1_280px]">
+              <h3 className={`mb-2 ${H3}`}>You get</h3>
+              <ul className="list-disc space-y-1.5 pl-5">
+                {PROMISES.included.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
             </div>
-          )}
-        </div>
+            <div className="flex-[1_1_280px]">
+              <h3 className={`mb-2 ${H3}`}>You don&apos;t get</h3>
+              <ul className="list-disc space-y-1.5 pl-5">
+                {PROMISES.excluded.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
 
-        <form onSubmit={sendMessage} className="p-4 border-t border-neutral-800 flex gap-3">
-          <input
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Describe what you want to build..."
-            className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-emerald-500"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-neutral-950 font-semibold px-6 py-3 rounded-xl text-sm transition"
-          >
-            Send
-          </button>
-        </form>
-      </section>
-    </main>
+        <section id="how" className={GAP}>
+          <h2 className={`mb-6 ${H2}`}>From chat to finished page</h2>
+          <ol className="flex flex-wrap gap-x-8 gap-y-7">
+            {STAGES.map(([name, text], i) => (
+              <li key={name} className="flex-[1_1_230px]">
+                <h3 className={`mb-1 ${H3}`}>
+                  {i + 1}. {name}
+                </h3>
+                {text}
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className={`flex flex-wrap gap-x-8 gap-y-5 pb-14 md:pb-22 ${GAP}`}>
+          <h2 className={`flex-[1_1_300px] ${H2}`}>Before you order</h2>
+          <div className="flex max-w-[680px] flex-[2_1_420px] flex-col gap-4">
+            {NOTES.map(([lead, text]) => (
+              <p key={lead}>
+                <strong>{lead}</strong> {text}
+              </p>
+            ))}
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }

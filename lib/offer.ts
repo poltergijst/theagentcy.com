@@ -1,9 +1,17 @@
-// Promises the owner still has to confirm. Change them here and every text follows.
+// Promises and conditions the owner still has to confirm. Change them here and every text follows.
 export const PROMISES = {
-  /** Hours between the deposit and the first preview. */
+  /** Hours between the deposit and the first preview. An aim, not a guarantee. */
   previewHours: 48,
   /** Where clients can reach a person. Nothing is shown while this is null. */
   contactEmail: null as string | null,
+  /** The client must confirm this before paying. Null removes the question. */
+  buyerCondition: "I'm buying for a business in the EU" as string | null,
+  buyerNote: 'We sell to businesses in the EU. We can\'t take orders from private customers or from other countries yet.',
+  /** The terms the client accepts. While this is null, the client accepts only the job sheet. */
+  terms: null as { version: string; url: string } | null,
+  // Hosting isn't promised yet: it depends on a host that allows client sites.
+  included: ['One page, one language, up to 7 sections', 'Text written for you', 'Title and description for search engines', 'Two rounds of changes'],
+  excluded: ['A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
 };
 
 // What we sell. To switch a service on or off, change `available`.
@@ -12,7 +20,7 @@ export const SERVICES = {
     available: true,
     priceCents: 150000,
     description:
-      `($1,500 | ${PROMISES.previewHours}h to the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
+      `($1,500 | ${PROMISES.previewHours}h is our aim for the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
   },
   saas_mvp: {
     available: false,

@@ -1,4 +1,4 @@
-import { money, when } from "@/components/portal/format";
+import { money, when } from "@/components/format";
 import { Mark } from "@/components/portal/mark";
 import type { Mark as MarkName, PortalView } from "@/lib/portal-view";
 
@@ -26,7 +26,7 @@ function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
   if (view.previewAt) return { label: "First preview", value: when(view.previewAt) };
-  return { label: "First preview by", value: view.dueAt ? when(view.dueAt) : "Being planned" };
+  return { label: "Our aim for the first preview", value: view.dueAt ? when(view.dueAt) : "Being planned" };
 }
 
 export function JobSheet({ view }: { view: PortalView }) {
