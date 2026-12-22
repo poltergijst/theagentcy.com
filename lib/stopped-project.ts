@@ -1,3 +1,4 @@
+import { after } from 'next/server';
 import { notifyClient } from '@/lib/notify';
 import { triggerWorker } from '@/lib/project-access';
 import { approveSite, reopenBuild } from '@/lib/site/steps';
@@ -100,7 +101,8 @@ export async function retryProject(projectId: string, note: string): Promise<boo
     { status: 'in_progress', planning_attempts: 0, planning_started_at: null },
     "We checked your page and started on it again. You don't need to do anything."
   );
-  if (project) await triggerWorker(project);
+  // After the answer, because a step can take minutes.
+  if (project) after(() => triggerWorker(project));
   return Boolean(project);
 }
 

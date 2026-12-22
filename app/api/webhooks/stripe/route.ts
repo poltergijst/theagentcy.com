@@ -6,6 +6,7 @@ import { notifyClient } from "@/lib/notify";
 import { CURRENCY, depositCents } from "@/lib/offer";
 import { triggerWorker } from "@/lib/project-access";
 import { readEmail } from "@/lib/quote";
+import { isProjectId } from "@/lib/project-id";
 import { findCheckout, settleRefund } from "@/lib/refunds";
 import { getSupabase } from "@/lib/supabase";
 
@@ -93,12 +94,15 @@ export async function POST(request: Request) {
   }
 }
 
+/** Null when the payment names no job of ours. It then counts as one that doesn't match. */
+const projectOf = ({ metadata }: Stripe.Checkout.Session) => (isProjectId(metadata?.projectId) ? metadata.projectId : null);
+
 async function recordEvent(eventId: string, session: Stripe.Checkout.Session, outcome: string) {
   const { error } = await getSupabase().from("payment_events").upsert(
     {
       id: eventId,
       session_id: session.id,
-      project_id: session.metadata?.projectId ?? null,
+      project_id: projectOf(session),
       amount_cents: session.amount_total,
       currency: session.currency,
       outcome,
@@ -111,7 +115,7 @@ async function recordEvent(eventId: string, session: Stripe.Checkout.Session, ou
 /** A delayed payment, such as a bank transfer, that is still on its way or that failed. */
 async function handleUnpaid(eventId: string, session: Stripe.Checkout.Session, outcome: "processing" | "failed") {
   await recordEvent(eventId, session, outcome);
-  const projectId = session.metadata?.projectId;
+  const projectId = projectOf(session);
   if (outcome !== "failed" || !projectId) return;
 
   // The link is used up, so the client has to accept the sheet again to get a new one.
@@ -148,6 +152,22 @@ async function handleFailedRefund(stripe: Stripe, refund: Stripe.Refund) {
 async function handleDispute(stripe: Stripe, dispute: Stripe.Dispute, closed: boolean) {
   const checkout = await findCheckout(stripe, dispute.payment_intent);
   if (!checkout) return "ignored";
+  const { data: current, error } = await getSupabase()
+    .from("projects")
+    .select("id")
+    .eq("id", checkout.projectId)
+    .eq("stripe_session_id", checkout.sessionId);
+  if (error) throw error;
+  if (!current.length) {
+    // An earlier payment that never matched the job sheet. The job itself runs on another one.
+    await alertOwner(
+      `dispute-${closed ? "closed" : "opened"}/${dispute.id}`,
+      closed ? "A payment dispute was closed" : "A client disputes a payment",
+      `Dispute ${dispute.id} is about a payment that this job doesn't run on, so the job isn't on hold because of it. ${closed ? `It ended as "${dispute.status}".` : "Answer it in Stripe before its deadline."}`,
+      checkout.projectId
+    );
+    return "disputed";
+  }
   if (!closed) await setHold(checkout.projectId, true, "Your bank asked us about your payment, so your job is on hold.");
   await alertOwner(
     `dispute-${closed ? "closed" : "opened"}/${dispute.id}`,
@@ -162,7 +182,7 @@ async function handleDispute(stripe: Stripe, dispute: Stripe.Dispute, closed: bo
 
 async function handlePayment({ id: eventId, created }: Stripe.Event, session: Stripe.Checkout.Session) {
   const supabase = getSupabase();
-  const projectId = session.metadata?.projectId ?? null;
+  const projectId = projectOf(session);
   await recordEvent(eventId, session, "received");
 
   const outcome = await startPaidProject(projectId, session, created);
@@ -229,19 +249,31 @@ async function startPaidProject(
     .eq("id", projectId)
     .eq("status", "awaiting_payment")
     .eq("stripe_session_id", session.id)
-    .select("id");
+    .select("id, on_hold");
   if (startError) throw startError;
 
   if (started.length) {
+    const held = started[0].on_hold;
     const { error: messageError } = await supabase.from("messages").insert({
       project_id: projectId,
       sender_role: "pm_agent",
-      content:
-        "We received your deposit and started work.",
+      content: held
+        ? "We received your deposit. Your job is on hold, so work hasn't started yet."
+        : "We received your deposit and started work.",
     });
     // The payment counts, so a missing message must not stop the work.
     if (messageError) console.error("Unable to post the deposit message.", messageError);
-    after(() => notifyClient(project.id, "deposit"));
+    after(() => notifyClient(project.id, held ? "held" : "deposit"));
+    if (held) {
+      after(() =>
+        alertOwner(
+          `paid-on-hold/${project.id}`,
+          "A client paid for a job that is on hold",
+          "The deposit is in, but no work starts while the job is on hold. Release the job, or refund the deposit.",
+          project.id
+        )
+      );
+    }
   } else if (project.status === "awaiting_payment") {
     // Another delivery started it, or a new quote replaced this one just now.
     const { data: now, error: nowError } = await supabase

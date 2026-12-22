@@ -1,10 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { NextRequest, NextResponse } from 'next/server';
+import { isProjectId } from '@/lib/project-id';
 import { OPEN_STATUSES } from '@/lib/quote';
 import { RETENTION } from '@/lib/retention-settings';
 import { getSupabase } from '@/lib/supabase';
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DAY = 60 * 60 * 24;
 
 const cookieName = (projectId: string) => `agentcy_project_${projectId}`;
@@ -21,7 +21,7 @@ function matches(a: string, b: string) {
  * server-to-server calls send it as a bearer token.
  */
 export async function authorizeProject(req: NextRequest, projectId: unknown) {
-  if (typeof projectId !== 'string' || !UUID.test(projectId)) return null;
+  if (!isProjectId(projectId)) return null;
 
   const bearer = req.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
   const token = bearer ?? req.cookies.get(cookieName(projectId))?.value;

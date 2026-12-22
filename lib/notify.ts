@@ -27,6 +27,14 @@ const NEWS = {
       ],
     };
   },
+  held: (p: Project): News => ({
+    key: `held/${p.id}`,
+    subject: 'We received your deposit',
+    lines: [
+      `We received your deposit of ${money(depositCents(p.quoted_amount_cents ?? 0), CURRENCY)}. Your job is on hold, so work hasn't started yet.`,
+      "You don't need to do anything. Your job page shows what happens next.",
+    ],
+  }),
   preview: (p: Project): News => ({
     key: `preview/${p.id}/${p.change_rounds + 1}`,
     subject: p.change_rounds ? 'Your new preview is ready' : 'Your first preview is ready',

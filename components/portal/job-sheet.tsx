@@ -19,7 +19,7 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
   return [
     { name: "Deposit paid", mark: paid ? "done" : "now", at: paid ? (paidAt ? when(paidAt) : "") : "Not yet" },
     {
-      name: view.version > 1 ? "New preview" : "First preview",
+      name: view.version > 1 || (stopped && view.previewUrl) ? "New preview" : "First preview",
       mark: ready ? "done" : stopped ? "stop" : paid ? "now" : "wait",
       at: ready ? (previewAt ? when(previewAt) : "") : stopped ? "On hold" : paid ? "Now" : "",
     },
@@ -38,7 +38,7 @@ function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "ended") return { label: "Status", value: "Ended" };
   if (view.stage === "held") return { label: "Status", value: "On hold" };
   if (view.stage === "refund") return { label: "Status", value: "Stopped" };
-  if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
+  if (view.stage === "stopped") return { label: view.previewUrl ? "New preview" : "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
   if (view.stage === "changes") return { label: "New preview", value: "Being made" };
   if (view.previewAt) return { label: view.version > 1 ? "New preview" : "First preview", value: when(view.previewAt) };

@@ -61,7 +61,7 @@ export async function planProject(projectId: string): Promise<boolean> {
         sender_role: 'pm_agent',
         content: "We couldn't plan your page automatically. It needs a manual check before work can start.",
       });
-      if (messageError) throw messageError;
+      if (messageError) console.error('Unable to post an update.', messageError);
       await alertOwner(
         `stopped/${projectId}/plan`,
         'A page needs a manual check',

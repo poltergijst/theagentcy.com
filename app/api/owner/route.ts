@@ -5,9 +5,12 @@ import { setHold } from '@/lib/hold';
 import { CURRENCY, depositCents, refundDueAt } from '@/lib/offer';
 import { deleteJob, exportJob, findJobs, type DeleteResult } from '@/lib/person-data';
 import { OPEN_STATUSES } from '@/lib/quote';
+import { isProjectId } from '@/lib/project-id';
 import { refundDeposit } from '@/lib/refunds';
 import { hasSecret } from '@/lib/server-secret';
+import { takeOffline } from '@/lib/site/offline';
 import { builtPage, deliverProject, loadTasks, retryProject, stopReason } from '@/lib/stopped-project';
+import { readBody } from '@/lib/read-body';
 import { getSupabase } from '@/lib/supabase';
 
 export const maxDuration = 120;
@@ -33,7 +36,6 @@ export type OwnerView = {
 };
 
 const NOT_STOPPED = 'This only works for a stopped job that is not on hold and has no request for a refund.';
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const refuse = (status: number, error: string) => NextResponse.json({ error }, { status });
 const answer = (body: object) => NextResponse.json(body, { headers: { 'Cache-Control': 'no-store' } });
@@ -58,14 +60,14 @@ const REFUSED: Record<Exclude<DeleteResult, 'deleted'>, [number, string]> = {
  */
 export async function POST(req: NextRequest) {
   if (!hasSecret(req, 'OWNER_SECRET')) return refuse(404, 'Not found.');
-  const { action, projectId, text, note, amountCents } = await req.json().catch(() => ({}));
+  const { action, projectId, text, note, amountCents } = await readBody(req);
 
   try {
     if (action === 'find') {
       if (typeof text !== 'string' || text.trim().length < 3) return refuse(400, 'Give at least 3 characters to look for.');
       return answer({ projectIds: await findJobs(text.trim()) });
     }
-    if (typeof projectId !== 'string' || !UUID.test(projectId)) return refuse(400, 'Give the full projectId.');
+    if (!isProjectId(projectId)) return refuse(400, 'Give the full projectId.');
 
     switch (action) {
       case 'export': {
@@ -127,7 +129,7 @@ async function show(projectId: string) {
     refundDueAt: project.refund_requested_at && refundDueAt(project.refund_requested_at),
     hadPreview: Boolean(project.review_started_at),
     reason: stopped ? stopReason(tasks) : '',
-    pageUrl: page ?? project.preview_url,
+    pageUrl: project.status === 'ended' ? null : page ?? project.preview_url,
     canRetry: stopped && !project.on_hold && !project.refund_requested_at,
     canDeliver: Boolean(page) && !project.on_hold && !project.refund_requested_at,
     canRefund: paid && !project.on_hold,
@@ -156,5 +158,6 @@ async function end(projectId: string) {
   if (!data.length) return refuse(...REFUSED.not_found);
   if (OPEN_STATUSES.includes(data[0].status)) return refuse(409, 'This job was never paid, so there is nothing to end.');
   const ended = await endProject(projectId, 'This job has ended.');
+  await takeOffline(projectId);
   return answer({ status: ended ? 'ended' : 'already_ended' });
 }

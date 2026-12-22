@@ -2,6 +2,7 @@ import { askForJson } from '@/lib/agents/ask';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { checkSite } from '@/lib/site/checks';
 import { deployPreview } from '@/lib/site/deploy';
+import { takeOffline } from '@/lib/site/offline';
 import { checkChange, readFiles, type SiteFile } from '@/lib/site/rules';
 import { STARTER_FILES, renderSite } from '@/lib/site/template';
 import { getSupabase } from '@/lib/supabase';
@@ -54,7 +55,7 @@ export async function runSiteStep(
   scope: Json,
   previousFeedback: unknown
 ): Promise<StepResult> {
-  if (step === 'check') return checkBuiltSite(projectId);
+  if (step === 'check') return checkBuiltSite(projectId, scope);
 
   const { data: done, error } = await getSupabase()
     .from('agency_tasks')
@@ -145,39 +146,54 @@ export async function runSiteStep(
   };
 }
 
-async function checkBuiltSite(projectId: string): Promise<StepResult> {
+async function checkBuiltSite(projectId: string, scope: Json): Promise<StepResult> {
   const source = await loadSiteFiles(projectId);
   const site = renderSite(source, { preview: true });
   const url = await deployPreview(projectId, site);
+  // A job that ended meanwhile has lost its page, and this step just put it back.
+  if (await takeOffline(projectId)) throw new Error('The job ended during the check.');
 
-  const { problems, ...scores } = await checkSite(url);
-  const result = { url, ...scores, problems };
+  const clientText = JSON.stringify([scope.facts, scope.deliverables, await loadChanges(projectId)]);
+  const { problems, clientLinks, ...scores } = await checkSite(url, clientText);
+  const result = { url, ...scores, problems, clientLinks };
   if (problems.length) {
     return { passed: false, rebuild: true, feedback: problems.join('\n'), output: { result } };
   }
 
   await keepVersion(projectId, url, { source, site });
+  if (clientLinks.length) {
+    const { error } = await getSupabase().from('messages').insert({
+      project_id: projectId,
+      sender_role: 'pm_agent',
+      content: `We can't open ${clientLinks.length === 1 ? 'this link' : 'these links'} from you yet: ${clientLinks.join(', ')}. Check the address. If it has to change, put the right one in your list of changes.`,
+    });
+    if (error) console.error('Unable to post an update.', error);
+  }
   return { passed: true, feedback: 'The site passes every check.', output: { result } };
 }
 
-/** Shows this version in the portal. Only for a site that passed, or that the owner approved. */
+/** Saves this version and shows it in the portal. Only for a site that passed, or that the owner approved. */
 async function keepVersion(projectId: string, url: string, files: { source: SiteFile[]; site: SiteFile[] }) {
-  const { data: project, error } = await getSupabase()
-    .from('projects')
-    .update({ preview_url: url, updated_at: new Date().toISOString() })
-    .eq('id', projectId)
-    .select('change_rounds')
-    .single();
+  const supabase = getSupabase();
+  const { data: project, error } = await supabase.from('projects').select('change_rounds').eq('id', projectId).single();
   if (error) throw error;
 
-  // Kept as it is, so that it stays clear which version the client accepted.
-  const { error: versionError } = await getSupabase()
+  // Kept as it is, so that it stays clear which version the client accepted. First, because every preview needs its copy.
+  const { error: versionError } = await supabase
     .from('site_versions')
     .upsert(
       { project_id: projectId, version: project.change_rounds + 1, files, preview_url: url },
       { onConflict: 'project_id,version' }
     );
   if (versionError) throw versionError;
+
+  const { error: urlError } = await supabase
+    .from('projects')
+    .update({ preview_url: url, updated_at: new Date().toISOString() })
+    .eq('id', projectId)
+    // The client may just have accepted the version before this one.
+    .in('status', ['in_progress', 'qa_review']);
+  if (urlError) throw urlError;
 }
 
 /** Keeps the built site that didn't pass every check, because the owner looked at it and approved it. */

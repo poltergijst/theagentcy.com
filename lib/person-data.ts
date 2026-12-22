@@ -22,6 +22,7 @@ export async function findJobs(text: string): Promise<string[]> {
     ['scope_acceptances', 'buyer->>name', 'project_id'],
     ['scope_acceptances', 'buyer->>address', 'project_id'],
     ['scope_acceptances', 'buyer->>number', 'project_id'],
+    ['scope_acceptances', 'buyer->>email', 'project_id'],
     ['projects', 'scope_json->>facts', 'id'],
     ['projects', 'client_email', 'id'],
     ['projects', 'client_name', 'id'],

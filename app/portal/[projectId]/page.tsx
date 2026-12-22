@@ -73,6 +73,12 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
         "We're still working on your page, and what was finished is safe. You don't need to do anything. The preview appears here when it's ready.",
       ];
     case "stopped":
+      if (view.previewUrl) {
+        return [
+          "We couldn't finish your changes automatically",
+          "They need a manual check, and what happens next will appear on this page. Your earlier preview is still below. You can wait, or accept that version as it is.",
+        ];
+      }
       return [
         "Your page needs a manual check",
         "We couldn't finish it automatically, so you can't see it yet. You don't need to do anything. What happens next will appear on this page.",
@@ -153,6 +159,13 @@ function Job({ params }: PortalProps) {
     setProblem(next);
   }, [projectId]);
 
+  // The button that was used is gone after an answer, so the keyboard goes to the new heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const answered = useCallback(async () => {
+    await refresh();
+    setTimeout(() => heading.current?.focus());
+  }, [refresh]);
+
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -208,7 +221,7 @@ function Job({ params }: PortalProps) {
       <div className="flex flex-wrap items-start gap-x-10 gap-y-8">
         <div className="flex min-w-0 flex-[999_1_540px] flex-col gap-9 max-md:basis-full">
           <section aria-live="polite" className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
-            <h1 className={H1}>{title}</h1>
+            <h1 ref={heading} tabIndex={-1} className={`${H1} outline-none`}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
             {view.stage === "unpaid" && view.payment === "none" && !backFromStripe && (
               <Link
@@ -218,10 +231,10 @@ function Job({ params }: PortalProps) {
                 Go to my job sheet
               </Link>
             )}
-            {(view.stage === "review" || view.stage === "paused") && (
-              <Answer key={view.version} projectId={projectId} view={view} onChanged={refresh} />
+            {(view.stage === "review" || view.stage === "paused" || (view.stage === "stopped" && view.previewUrl)) && (
+              <Answer key={view.version} projectId={projectId} view={view} onChanged={answered} />
             )}
-            {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={refresh} />}
+            {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={answered} />}
             {(attention || view.stage === "refund") && view.contactEmail && (
               <p className="mt-3">
                 Questions? Write to{" "}

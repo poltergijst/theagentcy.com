@@ -3,11 +3,13 @@ import { askForJson } from '@/lib/agents/ask';
 import { MAX_MESSAGE_LENGTH, changesBlockedUntil } from '@/lib/chat-limits';
 import { alertOwner } from '@/lib/email';
 import { PROMISES, refundDueAt } from '@/lib/offer';
-import { canAskRefund } from '@/lib/portal-view';
+import { canAskRefund, shownVersion } from '@/lib/portal-view';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
+import { agreedScope } from '@/lib/quote';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { restorePreview } from '@/lib/site/restore';
 import { queueRebuild, type ChangeItem } from '@/lib/site/steps';
+import { readBody } from '@/lib/read-body';
 import { getSupabase } from '@/lib/supabase';
 
 export const maxDuration = 120;
@@ -21,7 +23,7 @@ const moved = () => refuse(409, 'Your job has moved on. This page now shows the 
 /** The client's answer to a preview: accept it, ask for changes, or continue a paused job. */
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await readBody(req);
     const project = await authorizeProject(req, body.projectId);
     if (!project) return refuse(404, 'Project not found.');
 
@@ -59,14 +61,29 @@ async function tell(projectId: string, content: string) {
 
 async function acceptSite(project: Project, version: unknown) {
   const supabase = getSupabase();
-  const current = project.change_rounds + 1;
-  if (version !== current) return moved();
+  const current = shownVersion(project);
+  if (current === null || version !== current) return moved();
+  // The change round after this version failed. Accepting ends it, so its address and number have to match again.
+  const failedRound = project.status === 'qa_review';
+  const { data: saved, error: savedError } = await supabase
+    .from('site_versions')
+    .select('preview_url')
+    .eq('project_id', project.id)
+    .eq('version', current)
+    .limit(1);
+  if (savedError) throw savedError;
+  if (failedRound && !saved.length) return moved();
 
   const { data: claimed, error } = await supabase
     .from('projects')
-    .update({ status: 'accepted', updated_at: new Date().toISOString() })
+    .update({
+      status: 'accepted',
+      updated_at: new Date().toISOString(),
+      ...(failedRound ? { change_rounds: current - 1, preview_url: saved[0].preview_url } : {}),
+    })
     .eq('id', project.id)
-    .eq('status', 'client_review')
+    .eq('status', failedRound ? 'qa_review' : 'client_review')
+    .eq('on_hold', false)
     .eq('change_rounds', project.change_rounds)
     .select('id');
   if (error) throw error;
@@ -101,7 +118,7 @@ async function askForChanges(project: Project, request: unknown) {
   if (retryAt) return refuse(429, "You've sent too many lists today. Please try again tomorrow.", { retryAt });
 
   const answer = await askForJson(
-    `${SITE_PROMPTS.checkChanges}\n\nJOB SHEET:\n${JSON.stringify(project.scope_json)}\n\nNOT INCLUDED:\n${JSON.stringify(PROMISES.excluded)}\n\nCLIENT REQUEST:\n${request}`
+    `${SITE_PROMPTS.checkChanges}\n\nJOB SHEET:\n${JSON.stringify(agreedScope(project.scope_json))}\n\nNOT INCLUDED:\n${JSON.stringify(PROMISES.excluded)}\n\nCLIENT REQUEST:\n${request}`
   );
   const items = readItems(answer.changes);
   const { data, error } = await getSupabase()
@@ -172,9 +189,9 @@ async function startRound(project: Project, requestId: string) {
 
 /** The portal asks this once when it shows a preview. */
 async function checkPreview(project: Project) {
-  const shown = ['client_review', 'accepted', 'completed'].includes(project.status);
-  if (!shown || !project.preview_url) return moved();
-  const restored = await restorePreview(project.id, project.change_rounds + 1, project.preview_url);
+  const version = shownVersion(project);
+  if (version === null || !project.preview_url) return moved();
+  const restored = await restorePreview(project.id, version, project.preview_url);
   return NextResponse.json({ status: restored ? 'restored' : 'ok' });
 }
 

@@ -40,6 +40,18 @@ export function Answer({ projectId, view, onChanged }: AnswerProps) {
     </p>
   );
 
+  if (view.stage === "stopped") {
+    return (
+      <>
+        <button type="button" disabled={busy} onClick={() => setForm("accept")} className={`mt-5.5 ${MAIN}`}>
+          Accept the earlier version
+        </button>
+        {form === "accept" && <Confirm busy={busy} onYes={() => send({ action: "accept", version: view.version })} onNo={() => setForm("closed")} />}
+        {alert}
+      </>
+    );
+  }
+
   if (view.stage === "paused") {
     return (
       <div className="mt-5.5">

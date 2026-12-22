@@ -72,7 +72,11 @@ function checkFile({ path, content }: SiteFile): string[] {
   if (path === 'page.html') return checkHtml(content);
 
   if (path === 'style.css') {
-    return /@import|url\s*\(|image-set\s*\(|expression\s*\(|</i.test(content)
+    // A browser reads \75rl( as url(, so the escapes are resolved first.
+    const css = content.replace(/\\(?:([0-9a-f]{1,6})\s?|(.))/gi, (_, code, char) =>
+      code ? String.fromCodePoint(Math.min(parseInt(code, 16), 0x10ffff)) : char
+    );
+    return /@import|url\s*\(|image-set\s*\(|expression\s*\(|</i.test(css)
       ? [`${path}: imports, url(), image-set() and "<" are not allowed.`]
       : [];
   }

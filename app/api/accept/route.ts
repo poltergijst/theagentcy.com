@@ -4,6 +4,7 @@ import { acceptBlockedUntil } from '@/lib/chat-limits';
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
 import { authorizeProject } from '@/lib/project-access';
 import { closeQuote, readBuyer, toSheet } from '@/lib/quote';
+import { readBody } from '@/lib/read-body';
 import { getSupabase } from '@/lib/supabase';
 
 const refuse = (status: number, error: string, extra = {}) =>
@@ -13,9 +14,10 @@ const changed = () => refuse(409, 'Your job sheet has changed. Read it again bef
 /** The client accepts the job sheet. Only then does a payment link exist. */
 export async function POST(req: NextRequest) {
   try {
-    const { projectId, quoteId, agreed, buyerConfirmed, buyer: buyerInput } = await req.json().catch(() => ({}));
+    const { projectId, quoteId, agreed, buyerConfirmed, buyer: buyerInput } = await readBody(req);
     const project = await authorizeProject(req, projectId);
     if (!project) return refuse(404, 'Project not found.');
+    if (project.on_hold) return refuse(409, 'Your job is on hold, so nothing can change right now.');
     if (agreed !== true || (PROMISES.buyerCondition && buyerConfirmed !== true)) {
       return refuse(400, 'Tick every box to continue.');
     }
@@ -88,6 +90,7 @@ export async function POST(req: NextRequest) {
       .update({ stripe_session_id: session.id, status: 'awaiting_payment', client_email: buyer.email, updated_at: new Date().toISOString() })
       .eq('id', project.id)
       .eq('status', project.status)
+      .eq('on_hold', false)
       .eq('scope_json->>quote_id', sheet.quoteId);
     const { data: saved, error } = await (project.stripe_session_id
       ? update.eq('stripe_session_id', project.stripe_session_id)

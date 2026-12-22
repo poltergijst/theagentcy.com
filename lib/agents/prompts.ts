@@ -29,7 +29,6 @@ RULES:
   "project_title": "what the page is for, at most 60 characters",
   "audience": "who the page is made for",
   "goal": "what visitors should do",
-  "summary": "string",
   "deliverables": ["string"],
   "facts": ["every fact the client gave that the site may use: business name, offer, location, contact link"]
 }

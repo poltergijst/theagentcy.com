@@ -9,7 +9,9 @@ import { MAX_MESSAGE_LENGTH, chatBlockedUntil } from '@/lib/chat-limits';
 import { PROMISES, SERVICES, isAvailable } from '@/lib/offer';
 import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
-import { OPEN_STATUSES, closeQuote, texts, toSheet } from '@/lib/quote';
+import { OPEN_STATUSES, agreedScope, closeQuote, texts, toSheet } from '@/lib/quote';
+import { readBody } from '@/lib/read-body';
+import { brokenLinks } from '@/lib/site/client-links';
 import { getSupabase } from '@/lib/supabase';
 
 type Scope = Record<string, unknown>;
@@ -18,6 +20,8 @@ const refuse = (status: number, error: string, extra = {}) =>
   NextResponse.json({ error, ...extra }, { status });
 const alreadyStarted = () =>
   refuse(409, 'You already used the payment link for this job. Follow it on your job page.', { started: true });
+
+const onHold = () => refuse(409, 'Your job is on hold, so nothing can change right now.');
 
 /** Returns the conversation, so that a client can continue after leaving the page. */
 export async function GET(req: NextRequest) {
@@ -88,7 +92,7 @@ async function checkDeliverables(wanted: string[]): Promise<{ fits: string[]; le
 }
 
 async function handleChat(req: NextRequest) {
-  const { projectId, message } = await req.json();
+  const { projectId, message } = await readBody(req);
 
   if (typeof message !== 'string' || !message.trim()) return refuse(400, 'message is required');
   if (message.length > MAX_MESSAGE_LENGTH) {
@@ -99,6 +103,8 @@ async function handleChat(req: NextRequest) {
   const existing = projectId ? await authorizeProject(req, projectId) : null;
   if (projectId && !existing) return refuse(404, 'Project not found.');
   if (existing && !OPEN_STATUSES.includes(existing.status)) return alreadyStarted();
+
+  if (existing?.on_hold) return onHold();
 
   const blocked = await chatBlockedUntil(req, existing?.id);
   if (blocked) return refuse(429, 'The message limit is reached.', blocked);
@@ -139,12 +145,19 @@ async function handleChat(req: NextRequest) {
     scope = { ...scope, deliverables: fits };
     if (left.length) reply = `${reply}\n\nNot on the job sheet, because it isn't part of a landing page:\n${left.map((l) => `- ${l}`).join('\n')}`.trim();
     if (!fits.length) ready = false; // Nothing to accept yet.
+    // No rebuild can repair a link of the client, so ask for a working one before they pay.
+    const broken = await brokenLinks([...fits, ...texts(scope.facts)].join('\n'));
+    if (broken.length) {
+      ready = false;
+      reply = `${reply}\n\nI can't finish your job sheet yet, because a visitor couldn't open this:\n${broken.map((b) => `- ${b}`).join('\n')}\n\nSend me a working link, or ask me to leave it out.`.trim();
+    }
   }
   reply ||= 'I updated your job sheet. Is anything wrong or missing?';
 
   // The agent took a while. Read the project again, because the client may have accepted or paid meanwhile.
   let project = existing ? await authorizeProject(req, existing.id) : null;
   if (existing && (!project || !OPEN_STATUSES.includes(project.status))) return alreadyStarted();
+  if (project?.on_hold) return onHold();
   if (existing && scope && project?.stripe_session_id !== existing.stripe_session_id) {
     scope = null;
     reply = `${reply}\n\n${KEPT}`;
@@ -175,7 +188,7 @@ async function handleChat(req: NextRequest) {
     // Never trust a price written by the model: a client can talk it down.
     const priceCents = ready && isAvailable(track) ? SERVICES[track].priceCents : 0;
     const status = ready ? 'quoted' : 'discovery';
-    const scopeJson = { ...scope, price_cents: priceCents, quote_id: ready ? randomUUID() : null };
+    const scopeJson = { ...agreedScope(scope), service_track: track, price_cents: priceCents, quote_id: ready ? randomUUID() : null };
     const update = supabase
       .from('projects')
       .update({
@@ -186,7 +199,8 @@ async function handleChat(req: NextRequest) {
         ...(ready ? { service_track: track } : {}),
       })
       .eq('id', project.id)
-      .eq('status', project.status);
+      .eq('status', project.status)
+      .eq('on_hold', false);
     // Only while the project still holds the payment link we know, or a client could pay with a link we lost.
     const { data: saved, error } = await (project.stripe_session_id
       ? update.eq('stripe_session_id', project.stripe_session_id)

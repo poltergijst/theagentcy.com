@@ -3,6 +3,7 @@ import { sendAccessLinks, redeemAccessLink } from '@/lib/access-links';
 import { addressBlocked, linksBlockedUntil } from '@/lib/chat-limits';
 import { emailConfigured } from '@/lib/email';
 import { grantProjectAccess } from '@/lib/project-access';
+import { readBody } from '@/lib/read-body';
 import { readEmail } from '@/lib/quote';
 
 const refuse = (status: number, error: string) => NextResponse.json({ error }, { status });
@@ -10,7 +11,7 @@ const refuse = (status: number, error: string) => NextResponse.json({ error }, {
 /** { email } asks for a link by email. { token } uses such a link in this browser. */
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json().catch(() => ({}));
+    const body = await readBody(req);
     if (await linksBlockedUntil(req)) return refuse(429, 'You tried this too often. Please try again in an hour.');
 
     if (body.token !== undefined) {
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     // After the answer, so that neither the text nor the waiting time shows whether we know the address.
     after(async () => {
       try {
-        if (!(await addressBlocked(email))) await sendAccessLinks(email);
+        if (!(await addressBlocked(req, email))) await sendAccessLinks(email);
       } catch (error) {
         console.error('Unable to send an access link.', error);
       }

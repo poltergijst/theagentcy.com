@@ -1,5 +1,7 @@
 import type Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
+import { isProjectId } from '@/lib/project-id';
+import { takeOffline } from '@/lib/site/offline';
 import { getSupabase } from '@/lib/supabase';
 
 const REFUNDED = "We refunded your deposit in full, so this job has ended. It can take up to 10 working days before your bank shows it.";
@@ -10,7 +12,7 @@ export async function findCheckout(stripe: Stripe, payment: string | { id: strin
   const id = typeof payment === 'string' ? payment : payment.id;
   const { data } = await stripe.checkout.sessions.list({ payment_intent: id, limit: 1 });
   const projectId = data[0]?.metadata?.projectId;
-  return projectId ? { sessionId: data[0].id, projectId } : null;
+  return isProjectId(projectId) ? { sessionId: data[0].id, projectId } : null;
 }
 
 /** Records a full refund, and ends the job it paid for. Safe to repeat. */
@@ -40,6 +42,7 @@ export async function settleRefund(sessionId: string, projectId: string) {
     .update({ outcome: 'refunded' })
     .eq('session_id', sessionId);
   if (outcomeError) throw outcomeError;
+  await takeOffline(projectId);
 }
 
 /** Pays the whole deposit back through Stripe. */

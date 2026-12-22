@@ -50,14 +50,23 @@ export function readEmail(value: unknown): string {
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 export const texts = (value: unknown) => (Array.isArray(value) ? value.map(text).filter(Boolean) : []);
 
-export function toSheet(scope: Record<string, unknown> | null, status: string, priceCents: number | null): Sheet {
-  const quoted = status === 'quoted' || status === 'awaiting_payment';
+/** Only what the client can read on the sheet. The sales agent may write more, and nobody agreed to that. */
+export function agreedScope(scope: Record<string, unknown> | null) {
   return {
-    job: text(scope?.project_title),
+    project_title: text(scope?.project_title),
     audience: text(scope?.audience),
     goal: text(scope?.goal),
     deliverables: texts(scope?.deliverables),
     facts: texts(scope?.facts),
+  };
+}
+
+export function toSheet(scope: Record<string, unknown> | null, status: string, priceCents: number | null): Sheet {
+  const { project_title: job, ...agreed } = agreedScope(scope);
+  const quoted = status === 'quoted' || status === 'awaiting_payment';
+  return {
+    job,
+    ...agreed,
     quoteId: quoted ? text(scope?.quote_id) || null : null,
     priceCents: quoted ? (priceCents ?? 0) : 0,
     currency: CURRENCY,

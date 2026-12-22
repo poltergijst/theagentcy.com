@@ -114,6 +114,15 @@ export function canAskRefund(
   );
 }
 
+/**
+ * The version the client can see and accept. After a change round that couldn't be finished,
+ * that is still the one before it. Null when there is none.
+ */
+export function shownVersion({ status, change_rounds, refund_requested_at }: Pick<PortalRows['project'], 'status' | 'change_rounds' | 'refund_requested_at'>) {
+  if (['client_review', 'accepted', 'completed'].includes(status)) return change_rounds + 1;
+  return status === 'qa_review' && change_rounds > 0 && !refund_requested_at ? change_rounds : null;
+}
+
 function stageOf(project: PortalRows['project'], planned: boolean, dueAt: string | null, now: number): Stage {
   const over = ['discovery', 'quoted', 'awaiting_payment', 'completed', 'ended'].includes(project.status);
   if (project.on_hold && !over) return 'held';
@@ -167,7 +176,8 @@ function toSteps(tasks: PortalRows['tasks'], stage: Stage): PortalStep[] {
   return shown.map((task, i) => {
     const step = task.input_artifact?.step;
     const words = isSiteStep(step) ? STEP_WORDS[step] : { title: task.title, who: '' };
-    const done = task.status === 'completed';
+    // An accepted page passed every check, also when a later change round failed.
+    const done = task.status === 'completed' || stage === 'accepted' || stage === 'done';
     const mark: Mark = done ? 'done' : i !== current ? 'wait' : ['stopped', 'held', 'refund'].includes(stage) ? 'stop' : 'now';
     return { id: task.id, ...words, mark, text: done && isSiteStep(step) ? readable(step, task.output_artifact) : '' };
   });
@@ -181,7 +191,8 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
   const paidAt = payments.find((p) => ['started', 'already_started'].includes(p.outcome))?.created_at ?? null;
   const dueAt = paidAt && new Date(Date.parse(paidAt) + PROMISES.previewHours * 3_600_000).toISOString();
   const stage = stageOf(project, tasks.length > 0, dueAt, now);
-  const ready = ['review', 'paused', 'accepted', 'done'].includes(stage);
+  const version = shownVersion(project);
+  const ready = version !== null && stage !== 'held';
   const total = project.quoted_amount_cents ?? 0;
   const deposit = depositCents(total);
 
@@ -198,7 +209,7 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     previewAt: ready ? project.review_started_at : null,
     previewUrl: ready ? httpsUrl(project.preview_url) : null,
     payment: stage === 'unpaid' ? paymentState(payments, project.stripe_session_id) : 'none',
-    version: project.change_rounds + 1,
+    version: version ?? project.change_rounds + 1,
     roundsLeft: Math.max(0, PROMISES.changeRounds - project.change_rounds),
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,
     acceptedAt,

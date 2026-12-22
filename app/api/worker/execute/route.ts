@@ -5,8 +5,10 @@ import { alertOwner } from '@/lib/email';
 import { notifyClient } from '@/lib/notify';
 import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
+import { agreedScope } from '@/lib/quote';
 import { isSiteStep, reopenBuild, runSiteStep } from '@/lib/site/steps';
 import { loadTasks, stopReason } from '@/lib/stopped-project';
+import { readBody } from '@/lib/read-body';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
@@ -24,7 +26,7 @@ const PROMPTS: Record<string, string> = {
 
 export async function POST(req: NextRequest) {
   try {
-    const { projectId } = await req.json().catch(() => ({}));
+    const { projectId } = await readBody(req);
     const project = await authorizeProject(req, projectId);
     if (!project) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
@@ -83,7 +85,7 @@ export async function POST(req: NextRequest) {
     }
 
     const task = claimed[0];
-    const { waitSeconds, ...result } = await runTask(task, project.scope_json ?? {});
+    const { waitSeconds, ...result } = await runTask(task, agreedScope(project.scope_json));
     const { error: saveError } = await supabase
       .from('agency_tasks')
       .update(result)
@@ -223,12 +225,15 @@ async function finishProject(projectId: string, blocked = false) {
     project_id: projectId,
     sender_role: 'pm_agent',
     content: failed
-      ? 'Your page needs a manual check before we can show it to you.'
+      ? moved[0].change_rounds
+        ? "We couldn't finish your changes automatically, so they need a manual check. Your earlier preview is still here."
+        : 'Your page needs a manual check before we can show it to you.'
       : moved[0].change_rounds
         ? 'The new preview is ready.'
         : 'The first preview is ready.',
   });
-  if (messageError) throw messageError;
+  // The job has moved on already, so nothing would send the email below on a second try.
+  if (messageError) console.error('Unable to post an update.', messageError);
 
   if (failed) {
     await alertOwner(
