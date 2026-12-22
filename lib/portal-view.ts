@@ -18,6 +18,8 @@ export type PortalView = {
   paidAt: string | null;
   dueAt: string | null;
   previewAt: string | null;
+  /** Why a deposit doesn't count yet. Only set while the job is unpaid. */
+  payment: 'none' | 'processing' | 'mismatch';
   previewUrl: string | null;
   /** The version in the preview. The client accepts exactly this one. */
   version: number;
@@ -41,6 +43,7 @@ export type PortalRows = {
     preview_url: string | null;
     change_rounds: number;
     review_started_at: string | null;
+    stripe_session_id: string | null;
   };
   tasks: {
     id: string;
@@ -50,7 +53,7 @@ export type PortalRows = {
     output_artifact: Json | null;
   }[];
   messages: { id: string; content: string; created_at: string }[];
-  paidAt: string | null;
+  payments: { outcome: string; session_id: string; created_at: string }[];
   requests: { id: string; request: string; items: ChangeItem[]; round: number | null; created_at: string }[];
   acceptedAt: string | null;
 };
@@ -103,6 +106,11 @@ function stageOf(project: PortalRows['project'], planned: boolean, dueAt: string
   }
 }
 
+function paymentState(payments: PortalRows['payments'], sessionId: string | null): PortalView['payment'] {
+  if (payments.some((p) => p.outcome === 'mismatch')) return 'mismatch';
+  return payments.some((p) => p.outcome === 'processing' && p.session_id === sessionId) ? 'processing' : 'none';
+}
+
 /** The newest request since this preview, when it still needs a choice from the client. */
 function toOpenRequest(requests: PortalRows['requests'], rounds: number, since: string | null): PortalView['openRequest'] {
   const last = requests.at(-1);
@@ -133,7 +141,8 @@ function httpsUrl(value: string | null) {
   return value && URL.canParse(value) && new URL(value).protocol === 'https:' ? value : null;
 }
 
-export function toPortalView({ project, tasks, messages, paidAt, requests, acceptedAt }: PortalRows, now = Date.now()): PortalView {
+export function toPortalView({ project, tasks, messages, payments, requests, acceptedAt }: PortalRows, now = Date.now()): PortalView {
+  const paidAt = payments.find((p) => ['started', 'already_started'].includes(p.outcome))?.created_at ?? null;
   const dueAt = paidAt && new Date(Date.parse(paidAt) + PROMISES.previewHours * 3_600_000).toISOString();
   const stage = stageOf(project, tasks.length > 0, dueAt, now);
   const ready = ['review', 'paused', 'accepted', 'done'].includes(stage);
@@ -152,6 +161,7 @@ export function toPortalView({ project, tasks, messages, paidAt, requests, accep
     dueAt,
     previewAt: ready ? project.review_started_at : null,
     previewUrl: ready ? httpsUrl(project.preview_url) : null,
+    payment: stage === 'unpaid' ? paymentState(payments, project.stripe_session_id) : 'none',
     version: project.change_rounds + 1,
     roundsLeft: Math.max(0, PROMISES.changeRounds - project.change_rounds),
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,

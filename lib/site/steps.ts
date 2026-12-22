@@ -1,9 +1,9 @@
 import { askForJson } from '@/lib/agents/ask';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { checkSite } from '@/lib/site/checks';
-import { buildSite } from '@/lib/site/deploy';
+import { deployPreview } from '@/lib/site/deploy';
 import { checkChange, readFiles, type SiteFile } from '@/lib/site/rules';
-import { STARTER_FILES, TEMPLATE_FILES } from '@/lib/site/template';
+import { STARTER_FILES, renderSite } from '@/lib/site/template';
 import { getSupabase } from '@/lib/supabase';
 
 type Json = Record<string, unknown>;
@@ -40,16 +40,6 @@ export async function loadSiteFiles(projectId: string): Promise<SiteFile[]> {
     .order('path', { ascending: true });
   if (error) throw error;
   return data;
-}
-
-/** The complete site, ready to build. Locked files always come from the template. */
-export function completeSite(files: SiteFile[]): SiteFile[] {
-  const all = {
-    ...STARTER_FILES,
-    ...Object.fromEntries(files.map((f) => [f.path, f.content])),
-    ...TEMPLATE_FILES,
-  };
-  return Object.entries(all).map(([path, content]) => ({ path, content }));
 }
 
 const section = (name: string, value: unknown) =>
@@ -110,7 +100,7 @@ export async function runSiteStep(
   const current = await loadSiteFiles(projectId);
   const answer = await askForJson(
     SITE_PROMPTS.build + scopeText + planText + copyText +
-      section('CURRENT FILES', current.length ? current : completeSite([]).filter((f) => f.path in STARTER_FILES)) +
+      section('CURRENT FILES', current.length ? current : STARTER_FILES) +
       feedback
   );
   const changed = readFiles(answer.files);
@@ -129,13 +119,18 @@ export async function runSiteStep(
   if (saveError) throw saveError;
 
   const files = await loadSiteFiles(projectId);
-  const verdict = await askForJson(SITE_PROMPTS.checkBuild + scopeText + copyText + section('FILES', files));
+  const agreed = texts(scope.deliverables);
+  const verdict = await askForJson(
+    SITE_PROMPTS.checkBuild + scopeText + copyText +
+      section('DELIVERABLES', agreed.map((name, i) => `${i + 1}. ${name}`).join('\n')) +
+      section('FILES', files)
+  );
 
   // Judge each agreed deliverable here, so that a cheerful "passed" can't hide a missing one.
   const checked = Array.isArray(verdict.deliverables) ? (verdict.deliverables as Json[]) : [];
-  const deliverables = texts(scope.deliverables).map((name) => ({
+  const deliverables = agreed.map((name, i) => ({
     name,
-    present: checked.some((d) => d?.name === name && d.present === true),
+    present: checked.some((d) => d?.number === i + 1 && d.present === true),
   }));
   const missing = deliverables.filter((d) => !d.present);
   const invented = texts(verdict.invented_facts);
@@ -151,19 +146,12 @@ export async function runSiteStep(
 }
 
 async function checkBuiltSite(projectId: string): Promise<StepResult> {
-  const files = completeSite(await loadSiteFiles(projectId));
-  const build = await buildSite(projectId, files);
-  if (!build.ok) {
-    return {
-      passed: false,
-      rebuild: true,
-      feedback: `The site does not build. End of the build log:\n${build.error}`,
-      output: { result: { built: false } },
-    };
-  }
+  const source = await loadSiteFiles(projectId);
+  const site = renderSite(source, { preview: true });
+  const url = await deployPreview(projectId, site);
 
-  const { problems, ...scores } = await checkSite(build.url);
-  const result = { built: true, url: build.url, ...scores, problems };
+  const { problems, ...scores } = await checkSite(url);
+  const result = { url, ...scores, problems };
   if (problems.length) {
     return { passed: false, rebuild: true, feedback: problems.join('\n'), output: { result } };
   }
@@ -171,7 +159,7 @@ async function checkBuiltSite(projectId: string): Promise<StepResult> {
   // Only a site that passed gets a preview address in the portal.
   const { data: project, error } = await getSupabase()
     .from('projects')
-    .update({ preview_url: build.url, updated_at: new Date().toISOString() })
+    .update({ preview_url: url, updated_at: new Date().toISOString() })
     .eq('id', projectId)
     .select('change_rounds')
     .single();
@@ -181,11 +169,11 @@ async function checkBuiltSite(projectId: string): Promise<StepResult> {
   const { error: versionError } = await getSupabase()
     .from('site_versions')
     .upsert(
-      { project_id: projectId, version: project.change_rounds + 1, files, preview_url: build.url },
+      { project_id: projectId, version: project.change_rounds + 1, files: { source, site }, preview_url: url },
       { onConflict: 'project_id,version' }
     );
   if (versionError) throw versionError;
-  return { passed: true, feedback: 'The site builds and passes every check.', output: { result } };
+  return { passed: true, feedback: 'The site passes every check.', output: { result } };
 }
 
 /** The changes the client asked for, round by round. */
@@ -241,7 +229,7 @@ export async function reopenBuild(projectId: string, feedback: string) {
     .update({
       status: 'pending',
       retry_count: 0,
-      input_artifact: { ...build.input_artifact, previous_qa_feedback: feedback },
+      input_artifact: { step: 'build', previous_qa_feedback: feedback },
     })
     .eq('id', build.id);
   if (reopenError) throw reopenError;

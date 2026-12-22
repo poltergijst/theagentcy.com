@@ -8,7 +8,7 @@ import { CURRENCY, PROMISES } from "@/lib/offer";
 import type { Sheet } from "@/lib/quote";
 
 type Message = { role: string; content: string };
-type Trouble = { kind: "unsent" } | { kind: "limit"; retryAt: string } | { kind: "refused"; text: string } | null;
+type Trouble = { kind: "unsent" } | { kind: "limit"; retryAt: string; everyone: boolean } | { kind: "refused"; text: string } | null;
 
 const STORED_JOB = "agentcy_job";
 const GREETING = "Hi, I'm the agentcy's sales agent, and I'm an AI. What should your page do for your business?";
@@ -22,6 +22,7 @@ const EMPTY: Sheet = {
   audience: "",
   goal: "",
   deliverables: [],
+  facts: [],
   quoteId: null,
   priceCents: 0,
   currency: CURRENCY,
@@ -122,7 +123,7 @@ export function Order() {
         ]);
         setSheet(result.sheet);
       } else if (result.started) setStarted(true);
-      else if (response.status === 429) giveBack({ kind: "limit", retryAt: result.retryAt });
+      else if (response.status === 429) giveBack({ kind: "limit", retryAt: result.retryAt, everyone: result.everyone });
       else if (response.status < 500) giveBack({ kind: "refused", text: result.error });
       else giveBack({ kind: "unsent" });
     } catch {
@@ -148,8 +149,8 @@ export function Order() {
   if (started && projectId) {
     return (
       <div className="rounded-[3px] bg-white p-5 md:p-7">
-        <h2 className="text-[26px] leading-tight font-bold">Your job has started</h2>
-        <p className="mt-2 mb-5">Follow the work and see your preview on your job page.</p>
+        <h2 className="text-[26px] leading-tight font-bold">Your job has its own page</h2>
+        <p className="mt-2 mb-5">Follow your payment, the work and your preview there.</p>
         <div className="flex flex-wrap gap-2.5">
           <Link href={`/portal/${projectId}`} className={`inline-flex min-h-12 items-center ${BUTTON}`}>
             Open my job
@@ -235,7 +236,10 @@ export function Order() {
                 )}
                 {trouble.kind === "limit" && (
                   <div>
-                    <strong>You&apos;ve reached the message limit.</strong> You can continue from {when(trouble.retryAt)}
+                    <strong>
+                      {trouble.everyone ? "Our chat is full for today." : "You've reached the message limit."}
+                    </strong>{" "}
+                    You can continue from {when(trouble.retryAt)}
                     {PROMISES.contactEmail && `, or write to ${PROMISES.contactEmail}`}. Your job sheet is saved in this
                     browser.
                   </div>

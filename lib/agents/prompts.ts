@@ -19,6 +19,7 @@ RULES:
 - We can't receive photos or files yet. Never promise the client's own photos on the page.
 - End every reply with a JSON block in <SCOPE_UPDATE> tags. It fills in the job sheet that the client sees. Leave a field empty ("" or []) until the client has told you about it, and write the values in the client's language.
 - Set "ready_to_quote" to true only when you know everything above. Then ask the client to read the job sheet and tell you what is wrong or missing. Do this again whenever the client changes something.
+- Deliverables are things a visitor can see on the page, such as an opening hours section or a booking link. Leave out hosting, change rounds, planning and anything technical.
 - When you only answer a question about a complete job sheet, set "ready_to_quote" to false.
 
 <SCOPE_UPDATE>

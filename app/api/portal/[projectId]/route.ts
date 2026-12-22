@@ -32,10 +32,9 @@ export async function GET(
         .order('created_at', { ascending: true }),
       supabase
         .from('payment_events')
-        .select('created_at')
+        .select('outcome, session_id, created_at')
         .eq('project_id', project.id)
-        .eq('outcome', 'started')
-        .limit(1),
+        .order('created_at', { ascending: true }),
       supabase
         .from('change_requests')
         .select('id, request, items, round, created_at')
@@ -68,7 +67,7 @@ export async function GET(
         messages: messages.data,
         requests: requests.data,
         acceptedAt: acceptances.data[0]?.accepted_at ?? null,
-        paidAt: payments.data[0]?.created_at ?? null,
+        payments: payments.data,
       }),
       { headers: { 'Cache-Control': 'no-store' } }
     );

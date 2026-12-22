@@ -39,6 +39,16 @@ export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
           ))}
         </ul>
       </div>
+      {sheet.facts.length > 0 && (
+        <div className={ROW}>
+          <div className="text-sm">Facts we use on the page. Check them.</div>
+          <ul className="font-semibold break-words">
+            {sheet.facts.map((fact, i) => (
+              <li key={i}>{fact}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {quoteId && (
         <>
           <div className={ROW}>

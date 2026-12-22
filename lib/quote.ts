@@ -4,7 +4,7 @@ import { CURRENCY } from '@/lib/offer';
 /** Before payment. After it, a new quote would reset work that is paid for. */
 export const OPEN_STATUSES = ['discovery', 'quoted', 'awaiting_payment'];
 
-/** Makes a payment link unusable. Returns false when the client has already paid with it. */
+/** Makes a payment link unusable. Returns false when the client already used it, also while the payment is still being processed. */
 export async function closeQuote(stripe: Stripe, sessionId: string) {
   try {
     await stripe.checkout.sessions.expire(sessionId);
@@ -24,6 +24,8 @@ export type Sheet = {
   audience: string;
   goal: string;
   deliverables: string[];
+  /** What the client told us and the page may use, so that they can correct it before paying. */
+  facts: string[];
   /** Set once the sheet is complete. The client accepts exactly this quote. */
   quoteId: string | null;
   priceCents: number;
@@ -49,6 +51,7 @@ export function toSheet(scope: Record<string, unknown> | null, status: string, p
     audience: text(scope?.audience),
     goal: text(scope?.goal),
     deliverables: texts(scope?.deliverables),
+    facts: texts(scope?.facts),
     quoteId: quoted ? text(scope?.quote_id) || null : null,
     priceCents: quoted ? (priceCents ?? 0) : 0,
     currency: CURRENCY,

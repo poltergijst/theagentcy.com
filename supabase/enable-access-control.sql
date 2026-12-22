@@ -133,3 +133,9 @@ create table if not exists site_acceptances (
 alter table site_acceptances enable row level security;
 revoke all on site_acceptances from service_role;
 grant select, insert on site_acceptances to service_role;
+
+-- A delayed payment can still be on its way or fail. Set a mismatch to 'refunded' once it is handled.
+alter table payment_events drop constraint if exists payment_events_outcome_check;
+alter table payment_events add constraint payment_events_outcome_check check (outcome in (
+  'received', 'started', 'already_started', 'mismatch', 'processing', 'failed', 'refunded'
+));

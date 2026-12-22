@@ -35,6 +35,18 @@ export default function ClientPortal({ params }: PortalProps) {
 function headline(view: PortalView, backFromStripe: boolean): [string, string] {
   switch (view.stage) {
     case "unpaid":
+      if (view.payment === "mismatch") {
+        return [
+          "We received a payment that doesn't match your job sheet",
+          "Please don't pay again. Work hasn't started, and the payment needs a manual check. What happens next will appear on this page.",
+        ];
+      }
+      if (view.payment === "processing") {
+        return [
+          "Your payment is on its way",
+          "You don't need to pay again. Some payment methods take a few days. Work starts when the payment is confirmed.",
+        ];
+      }
       return backFromStripe
         ? [
             "Checking your payment",
@@ -55,8 +67,8 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
       ];
     case "stopped":
       return [
-        "Your page didn't pass our check",
-        "It's not good enough to show you yet, so it needs a manual check. You don't need to do anything. What happens next will appear on this page.",
+        "Your page needs a manual check",
+        "We couldn't finish it automatically, so you can't see it yet. You don't need to do anything. What happens next will appear on this page.",
       ];
     case "review":
       if (view.openRequest) {
@@ -158,7 +170,7 @@ function Job({ params }: PortalProps) {
   }
 
   const [title, body] = headline(view, backFromStripe);
-  const attention = ["stopped", "review", "paused"].includes(view.stage);
+  const attention = ["stopped", "review", "paused"].includes(view.stage) || view.payment === "mismatch";
 
   return (
     <>
@@ -173,7 +185,7 @@ function Job({ params }: PortalProps) {
           <section aria-live="polite" className={attention ? "rounded-[3px] bg-turn px-4 py-5 md:p-7" : ""}>
             <h1 className={H1}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
-            {view.stage === "unpaid" && !backFromStripe && (
+            {view.stage === "unpaid" && view.payment === "none" && !backFromStripe && (
               <Link
                 href={`/?project=${projectId}`}
                 className="mt-5 inline-flex min-h-13 items-center rounded-md bg-ink px-5.5 font-bold text-white"

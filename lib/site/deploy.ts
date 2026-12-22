@@ -1,65 +1,75 @@
+import { createHash } from 'node:crypto';
 import type { SiteFile } from '@/lib/site/rules';
 
-// Client sites are built in a Vercel team of their own, which holds no agency keys or client data.
-const API = 'https://api.vercel.com';
-const BUILD_LIMIT_MS = 150_000;
-const POLL_MS = 3_000;
+// Client sites live in a Netlify team of their own. To move to another host, replace only this file.
+const API = 'https://api.netlify.com/api/v1/';
+const DEPLOY_LIMIT_MS = 90_000;
+const POLL_MS = 2_000;
 
-export type BuildResult = { ok: true; url: string } | { ok: false; error: string };
+type Deploy = { id: string; state: string; required?: string[]; deploy_ssl_url?: string; error_message?: string };
 
-async function vercel(path: string, init: { method?: string; body?: unknown } = {}) {
-  const token = process.env.VERCEL_SITES_TOKEN;
-  const teamId = process.env.VERCEL_SITES_TEAM_ID;
-  if (!token || !teamId) throw new Error('VERCEL_SITES_TOKEN or VERCEL_SITES_TEAM_ID is missing.');
-
-  const url = new URL(path, API);
-  url.searchParams.set('teamId', teamId);
-  const res = await fetch(url, {
-    method: init.method ?? 'GET',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: init.body ? JSON.stringify(init.body) : undefined,
+async function netlify(method: string, path: string, body?: string | object): Promise<Response> {
+  const token = process.env.NETLIFY_SITES_TOKEN;
+  if (!token) throw new Error('NETLIFY_SITES_TOKEN is missing.');
+  const isFile = typeof body === 'string';
+  return fetch(new URL(path, API), {
+    method,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': isFile ? 'application/octet-stream' : 'application/json',
+    },
+    body: typeof body === 'string' ? body : body && JSON.stringify(body),
     signal: AbortSignal.timeout(30_000),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`Vercel answered ${res.status} to ${init.method ?? 'GET'} ${path.split('?')[0]}.`);
+}
+
+async function read<T>(res: Response, action: string): Promise<T> {
+  if (!res.ok) throw new Error(`Netlify answered ${res.status} to: ${action}.`);
   return res.json();
 }
 
-async function buildLog(id: string) {
-  const events: { type: string; text?: string; payload?: { text?: string } }[] = await vercel(
-    `/v3/deployments/${id}/events?builds=1&limit=-1`
-  );
-  return events
-    .filter((e) => ['stdout', 'stderr', 'fatal'].includes(e.type))
-    .map((e) => e.payload?.text ?? e.text ?? '')
-    .join('\n')
-    .slice(-4000);
+/** Finds the site of this project, or creates it in the team for client sites. */
+async function siteId(projectId: string): Promise<string> {
+  const team = process.env.NETLIFY_SITES_TEAM_SLUG;
+  if (!team) throw new Error('NETLIFY_SITES_TEAM_SLUG is missing.');
+  // Without dashes, because Netlify puts a deploy number in front and a domain label has at most 63 characters.
+  const name = `s-${projectId.replaceAll('-', '')}`;
+  const found = await netlify('GET', `sites/${name}.netlify.app`);
+  const site =
+    found.status === 404
+      ? await read<{ id: string }>(await netlify('POST', `${encodeURIComponent(team)}/sites`, { name }), 'create site')
+      : await read<{ id: string }>(found, 'find site');
+  return site.id;
 }
 
 /**
- * Builds the site as a preview at its own address. Vercel tells search engines not to
- * index previews. Throws when Vercel itself fails, which says nothing about the site.
+ * Publishes the files as a draft at an address of its own, and returns that address.
+ * Throws when Netlify fails, which says nothing about the site.
  */
-export async function buildSite(projectId: string, files: SiteFile[]): Promise<BuildResult> {
-  const name = `site-${projectId}`;
-  const deployment = await vercel('/v13/deployments?skipAutoDetectionConfirmation=1&forceNew=1', {
-    method: 'POST',
-    body: {
-      name,
-      files: files.map((f) => ({ file: f.path, data: f.content, encoding: 'utf-8' })),
-      projectSettings: { framework: 'nextjs' },
-    },
-  });
-  // New projects ask visitors for a Vercel login by default. The client has none.
-  await vercel(`/v9/projects/${name}`, { method: 'PATCH', body: { ssoProtection: null } });
+export async function deployPreview(projectId: string, files: SiteFile[]): Promise<string> {
+  const site = await siteId(projectId);
+  const hashed = files.map((f) => ({ ...f, sha1: createHash('sha1').update(f.content).digest('hex') }));
+  let deploy = await read<Deploy>(
+    await netlify('POST', `sites/${site}/deploys`, {
+      draft: true,
+      files: Object.fromEntries(hashed.map((f) => [`/${f.path}`, f.sha1])),
+    }),
+    'create deploy'
+  );
 
-  const deadline = Date.now() + BUILD_LIMIT_MS;
-  while (Date.now() < deadline) {
-    const { readyState, url } = await vercel(`/v13/deployments/${deployment.id}`);
-    if (readyState === 'READY') return { ok: true, url: `https://${url}` };
-    if (readyState === 'ERROR') return { ok: false, error: await buildLog(deployment.id) };
-    if (readyState === 'CANCELED') throw new Error('The build was cancelled.');
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+  // Netlify asks only for the files it doesn't have yet.
+  for (const file of hashed.filter((f) => deploy.required?.includes(f.sha1))) {
+    await read(await netlify('PUT', `deploys/${deploy.id}/files/${file.path}`, file.content), `upload ${file.path}`);
   }
-  throw new Error('The build took too long.');
+
+  const deadline = Date.now() + DEPLOY_LIMIT_MS;
+  while (deploy.state !== 'ready') {
+    if (deploy.state === 'error') throw new Error(`Netlify could not publish the draft: ${deploy.error_message}`);
+    if (Date.now() > deadline) throw new Error('The draft took too long.');
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    deploy = await read<Deploy>(await netlify('GET', `sites/${site}/deploys/${deploy.id}`), 'read deploy');
+  }
+  if (!deploy.deploy_ssl_url) throw new Error('Netlify returned no address for the draft.');
+  return deploy.deploy_ssl_url;
 }

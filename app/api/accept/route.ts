@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
+import { acceptBlockedUntil } from '@/lib/chat-limits';
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
 import { authorizeProject } from '@/lib/project-access';
 import { closeQuote, readBuyer, toSheet } from '@/lib/quote';
@@ -25,9 +26,23 @@ export async function POST(req: NextRequest) {
     const sheet = toSheet(project.scope_json, project.status, project.quoted_amount_cents);
     if (!sheet.quoteId || sheet.quoteId !== quoteId) return changed();
 
+    if (await acceptBlockedUntil(project.id)) return refuse(429, "You've opened the payment page too often today. Please try again tomorrow.");
+
+    // A payment we couldn't match needs a manual check first, or the client could pay twice.
+    const { data: unmatched, error: unmatchedError } = await getSupabase()
+      .from('payment_events')
+      .select('id')
+      .eq('project_id', project.id)
+      .eq('outcome', 'mismatch')
+      .limit(1);
+    if (unmatchedError) throw unmatchedError;
+    if (unmatched.length) {
+      return refuse(409, "We received a payment that doesn't match this job sheet. See your job page.", { started: true });
+    }
+
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
     if (project.stripe_session_id && !(await closeQuote(stripe, project.stripe_session_id))) {
-      return refuse(409, 'We already received a payment for this job. Follow it on your job page.', { started: true });
+      return refuse(409, 'You already used the payment link for this job. Follow it on your job page.', { started: true });
     }
 
     // Each acceptance is a new row, so what the client agreed to can't change later.

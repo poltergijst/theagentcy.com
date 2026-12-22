@@ -44,16 +44,18 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!PAYMENT_EVENTS.includes(event.type)) {
+  const failed = event.type === "checkout.session.async_payment_failed";
+  if (!failed && !PAYMENT_EVENTS.includes(event.type)) {
     return NextResponse.json({ received: true });
   }
 
   const session = event.data.object as Stripe.Checkout.Session;
-  if (session.payment_status !== "paid") {
-    return NextResponse.json({ received: true, skipped: "Payment is not paid." });
-  }
-
   try {
+    if (failed || session.payment_status !== "paid") {
+      const skipped = failed ? "failed" : "processing";
+      await handleUnpaid(event.id, session, skipped);
+      return NextResponse.json({ received: true, skipped });
+    }
     const outcome = await handlePayment(event.id, session);
     return NextResponse.json({ received: true, outcome });
   } catch (error) {
@@ -66,28 +68,50 @@ export async function POST(request: Request) {
   }
 }
 
-async function handlePayment(eventId: string, session: Stripe.Checkout.Session) {
-  const supabase = getSupabase();
-  const projectId = session.metadata?.projectId ?? null;
-
-  const { error: recordError } = await supabase.from("payment_events").upsert(
+async function recordEvent(eventId: string, session: Stripe.Checkout.Session, outcome: string) {
+  const { error } = await getSupabase().from("payment_events").upsert(
     {
       id: eventId,
       session_id: session.id,
-      project_id: projectId,
+      project_id: session.metadata?.projectId ?? null,
       amount_cents: session.amount_total,
       currency: session.currency,
+      outcome,
     },
     { onConflict: "id", ignoreDuplicates: true }
   );
-  if (recordError) throw recordError;
+  if (error) throw error;
+}
+
+/** A delayed payment, such as a bank transfer, that is still on its way or that failed. */
+async function handleUnpaid(eventId: string, session: Stripe.Checkout.Session, outcome: "processing" | "failed") {
+  await recordEvent(eventId, session, outcome);
+  const projectId = session.metadata?.projectId;
+  if (outcome !== "failed" || !projectId) return;
+
+  // The link is used up, so the client has to accept the sheet again to get a new one.
+  const { error } = await getSupabase()
+    .from("projects")
+    .update({ status: "quoted", stripe_session_id: null, updated_at: new Date().toISOString() })
+    .eq("id", projectId)
+    .eq("status", "awaiting_payment")
+    .eq("stripe_session_id", session.id);
+  if (error) throw error;
+}
+
+async function handlePayment(eventId: string, session: Stripe.Checkout.Session) {
+  const supabase = getSupabase();
+  const projectId = session.metadata?.projectId ?? null;
+  await recordEvent(eventId, session, "received");
 
   const outcome = await startPaidProject(projectId, session);
 
   const { error: outcomeError } = await supabase
     .from("payment_events")
     .update({ outcome })
-    .eq("id", eventId);
+    .eq("id", eventId)
+    // Stripe can send an event again. The first outcome stays.
+    .eq("outcome", "received");
   if (outcomeError) throw outcomeError;
 
   if (outcome === "mismatch") {

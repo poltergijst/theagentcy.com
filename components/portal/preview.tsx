@@ -31,7 +31,7 @@ export function Preview({ url }: { url: string }) {
         <iframe
           src={url}
           title="Your page"
-          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           className={`mx-auto block h-[640px] w-full bg-white ${phone ? "max-w-[390px]" : ""}`}
         />
       </div>

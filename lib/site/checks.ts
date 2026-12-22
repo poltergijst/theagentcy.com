@@ -17,7 +17,7 @@ export function findLinks(html: string) {
 // Our server requests these addresses, so only ordinary public websites are allowed.
 function isPublicSite(url: URL) {
   return (
-    url.protocol === 'https:' &&
+    /^https?:$/.test(url.protocol) &&
     !url.port &&
     !url.username &&
     /^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) &&
@@ -27,25 +27,28 @@ function isPublicSite(url: URL) {
 
 async function linkProblem(href: string, page: URL, html: string): Promise<string | null> {
   let url: URL;
+  let id: string;
   try {
     url = new URL(href, page);
+    id = decodeURIComponent(url.hash.slice(1));
   } catch {
     return `The link "${href}" is not a valid address.`;
   }
 
   if (url.origin === page.origin && url.pathname === page.pathname) {
-    const id = decodeURIComponent(url.hash.slice(1));
     return !id || html.includes(`id="${id}"`) ? null : `The link "${href}" points to a section that doesn't exist.`;
   }
-  if (url.origin !== page.origin && !isPublicSite(url)) return `The link "${href}" is not a public https address.`;
+  if (url.origin !== page.origin && !isPublicSite(url)) return `The link "${href}" is not a public web address.`;
 
   try {
     // A redirect counts as working. Following it could lead our server anywhere.
     const res = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), cache: 'no-store' });
     // Many sites refuse robots with 401, 403 or 429. Only a missing page is a broken link.
     return res.status === 404 || res.status === 410 ? `The link "${href}" is broken (${res.status}).` : null;
-  } catch {
-    return `The link "${href}" doesn't open.`;
+  } catch (error) {
+    // A slow site or one that blocks our server can work fine for visitors. An unknown domain can't.
+    const code = ((error as Error).cause as { code?: string } | undefined)?.code;
+    return code === 'ENOTFOUND' ? `The link "${href}" leads to a website that doesn't exist.` : null;
   }
 }
 

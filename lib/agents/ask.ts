@@ -6,7 +6,7 @@ import { AGENT_MODEL } from '@/lib/agents/model';
  * Gemini caches a repeated beginning, which makes retries cheaper.
  */
 export async function askForJson(prompt: string): Promise<Record<string, unknown>> {
-  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 120_000 } });
   const res = await ai.models.generateContent({
     model: AGENT_MODEL,
     contents: prompt,

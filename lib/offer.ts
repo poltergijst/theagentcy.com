@@ -13,7 +13,7 @@ export const PROMISES = {
   buyerNote: 'We sell to businesses in the EU. We can\'t take orders from private customers or from other countries yet.',
   /** The terms the client accepts. While this is null, the client accepts only the job sheet. */
   terms: null as { version: string; url: string } | null,
-  // Hosting isn't promised yet: it depends on a host that allows client sites.
+  // Hosting isn't promised yet: a lawyer still has to confirm the terms of the host.
   included: ['One page, one language, up to 7 sections', 'Text written for you', 'Title and description for search engines', 'Two rounds of changes'],
   excluded: ['A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
 };
@@ -24,7 +24,7 @@ export const SERVICES = {
     available: true,
     priceCents: 150000,
     description:
-      `(€1,500 | ${PROMISES.previewHours}h is our aim for the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
+      `(€1,500 | ${PROMISES.previewHours}h is our aim for the first preview): One-page marketing site with copywriting and a search title and description.`,
   },
   saas_mvp: {
     available: false,

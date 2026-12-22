@@ -9,6 +9,9 @@ import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
 export const maxDuration = 300;
 
+// Waits after a supplier such as Gemini or Netlify fails. That says nothing about the work, so it costs no retry.
+const OUTAGE_WAITS_S = [15, 30, 60, 90, 90, 90, 90, 90, 90, 90];
+
 const PROMPTS: Record<string, string> = {
   architect: AGENT_PROMPTS.TECH_ARCHITECT,
   dev: AGENT_PROMPTS.FULLSTACK_DEV,
@@ -59,6 +62,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'idle', message: 'No task can start now.' });
     }
 
+    const waitUntil = next.input_artifact?.not_before;
+    if (typeof waitUntil === 'string' && Date.parse(waitUntil) > Date.now()) {
+      return NextResponse.json({ status: 'waiting', message: 'A supplier failed. This task starts again soon.' });
+    }
+
     // Claim the task. The status filter means only one worker can win it.
     const { data: claimed, error: claimError } = await supabase
       .from('agency_tasks')
@@ -72,7 +80,7 @@ export async function POST(req: NextRequest) {
     }
 
     const task = claimed[0];
-    const result = await runTask(task, project.scope_json ?? {});
+    const { waitSeconds, ...result } = await runTask(task, project.scope_json ?? {});
     const { error: saveError } = await supabase
       .from('agency_tasks')
       .update(result)
@@ -83,7 +91,10 @@ export async function POST(req: NextRequest) {
     if (saveError) throw saveError;
 
     // Always continue: the next call starts the next task, or closes the project.
-    after(() => triggerWorker(project));
+    after(async () => {
+      if (waitSeconds) await new Promise((resolve) => setTimeout(resolve, waitSeconds * 1000 + 500));
+      await triggerWorker(project);
+    });
 
     return NextResponse.json({ status: result.status, taskId: task.id, title: task.title });
   } catch (error) {
@@ -101,8 +112,17 @@ type Task = {
   input_artifact: Record<string, unknown> | null;
 };
 
+type TaskUpdate = {
+  status: string;
+  retry_count?: number;
+  input_artifact?: Record<string, unknown>;
+  output_artifact?: Record<string, unknown>;
+  /** Not saved: how long to wait before the worker continues. */
+  waitSeconds?: number;
+};
+
 /** Runs the specialist and the QA gate, and returns the update to save on the task. */
-async function runTask(task: Task, scope: Record<string, unknown>) {
+async function runTask(task: Task, scope: Record<string, unknown>): Promise<TaskUpdate> {
   let deliverable: Record<string, unknown> = {};
 
   try {
@@ -137,16 +157,34 @@ async function runTask(task: Task, scope: Record<string, unknown>) {
     return retryOrFail(task, deliverable, String(verdict.feedback ?? 'QA rejected the work without feedback.'));
   } catch (error) {
     console.error(`Task ${task.id} failed.`, error);
-    return retryOrFail(task, deliverable, 'The agent could not finish this task.');
+    return waitOrFail(task, deliverable);
   }
 }
 
-function retryOrFail(task: Task, deliverable: Record<string, unknown>, feedback: string) {
+/** Tries the same task again later. Keeps the feedback, because the agent still has to act on it. */
+function waitOrFail(task: Task, deliverable: Record<string, unknown>): TaskUpdate {
+  const outages = Number(task.input_artifact?.outages ?? 0);
+  if (outages >= OUTAGE_WAITS_S.length) {
+    return { status: 'failed', output_artifact: { ...deliverable, qa_failure: 'A supplier kept failing.' } };
+  }
+  const waitSeconds = OUTAGE_WAITS_S[outages];
+  return {
+    status: 'pending',
+    input_artifact: {
+      ...task.input_artifact,
+      outages: outages + 1,
+      not_before: new Date(Date.now() + waitSeconds * 1000).toISOString(),
+    },
+    waitSeconds,
+  };
+}
+
+function retryOrFail(task: Task, deliverable: Record<string, unknown>, feedback: string): TaskUpdate {
   if (task.retry_count < MAX_RETRIES) {
     return {
       status: 'pending',
       retry_count: task.retry_count + 1,
-      input_artifact: { ...task.input_artifact, previous_qa_feedback: feedback },
+      input_artifact: { ...task.input_artifact, outages: 0, previous_qa_feedback: feedback },
     };
   }
   return { status: 'failed', output_artifact: { ...deliverable, qa_failure: feedback } };
@@ -182,7 +220,7 @@ async function finishProject(projectId: string, blocked = false) {
     project_id: projectId,
     sender_role: 'pm_agent',
     content: failed
-      ? "Your page didn't pass our check. It needs a manual check before we can show it to you."
+      ? 'Your page needs a manual check before we can show it to you.'
       : moved[0].change_rounds
         ? 'The new preview is ready.'
         : 'The first preview is ready.',
