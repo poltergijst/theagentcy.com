@@ -82,18 +82,21 @@ export async function runRetention(remove: boolean, now = new Date()) {
   return counts;
 }
 
+/** A payment that is on its way, counts or doesn't match still needs the project. */
+export const openPayments = (projectId: string) =>
+  getSupabase()
+    .from('payment_events')
+    .select('id')
+    .eq('project_id', projectId)
+    .in('outcome', ['received', 'processing', 'mismatch', 'started', 'already_started'])
+    .limit(1);
+
 async function deleteUnpaid(id: string, before: string, now: Date, remove: boolean): Promise<boolean> {
   const supabase = getSupabase();
   const twoDaysAgo = new Date(now.getTime() - 2 * DAY_MS).toISOString();
   const checks = await Promise.all([
     supabase.from('messages').select('id').eq('project_id', id).gte('created_at', before).limit(1),
-    // A payment that is on its way or doesn't match still needs the project.
-    supabase
-      .from('payment_events')
-      .select('id')
-      .eq('project_id', id)
-      .in('outcome', ['received', 'processing', 'mismatch', 'started', 'already_started'])
-      .limit(1),
+    openPayments(id),
     // Someone can be on the payment page right now. Its link works for one day.
     supabase.from('scope_acceptances').select('id').eq('project_id', id).gte('accepted_at', twoDaysAgo).limit(1),
   ]);
@@ -117,7 +120,7 @@ async function deleteUnpaid(id: string, before: string, now: Date, remove: boole
   return data.length > 0;
 }
 
-async function deletePaid(id: string, endedAt: string, remove: boolean): Promise<boolean> {
+export async function deletePaid(id: string, endedAt: string, remove: boolean): Promise<boolean> {
   if (!remove) return true;
   const supabase = getSupabase();
   // First, because after the project is gone nothing shows when it ended.

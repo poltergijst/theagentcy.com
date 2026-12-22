@@ -98,6 +98,8 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
       ];
     case "done":
       return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
+    case "ended":
+      return ["This job has ended", "We've stopped all work on it, and you don't need to do anything."];
   }
 }
 

@@ -205,3 +205,9 @@ create table if not exists retention_runs (
 );
 alter table retention_runs enable row level security;
 grant select, insert on retention_runs to service_role;
+
+-- A paid job that ended early, for example after a full refund. All work on it stops.
+alter table projects drop constraint if exists projects_status_check;
+alter table projects add constraint projects_status_check check (status in (
+  'discovery', 'quoted', 'awaiting_payment', 'in_progress', 'qa_review', 'client_review', 'accepted', 'completed', 'ended'
+));

@@ -1,7 +1,7 @@
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
 
-export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done';
+export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done' | 'ended';
 export type Mark = 'done' | 'now' | 'stop' | 'wait';
 
 export type PortalStep = { id: string; title: string; who: string; mark: Mark; text: string };
@@ -97,6 +97,8 @@ function stageOf(project: PortalRows['project'], planned: boolean, dueAt: string
       return 'accepted';
     case 'completed':
       return 'done';
+    case 'ended':
+      return 'ended';
     case 'in_progress':
       if (project.change_rounds > 0) return 'changes';
       if (dueAt && now > Date.parse(dueAt)) return 'late';
@@ -132,7 +134,7 @@ function toSteps(tasks: PortalRows['tasks'], stage: Stage): PortalStep[] {
     const step = task.input_artifact?.step;
     const words = isSiteStep(step) ? STEP_WORDS[step] : { title: task.title, who: '' };
     const done = task.status === 'completed';
-    const mark: Mark = done ? 'done' : i !== current ? 'wait' : stage === 'stopped' ? 'stop' : 'now';
+    const mark: Mark = done ? 'done' : i !== current ? 'wait' : ['stopped', 'ended'].includes(stage) ? 'stop' : 'now';
     return { id: task.id, ...words, mark, text: done && isSiteStep(step) ? readable(step, task.output_artifact) : '' };
   });
 }

@@ -9,6 +9,12 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
   const accepted = stage === "accepted" || done;
   const ready = accepted || stage === "review" || stage === "paused";
   const later = { mark: done ? "done" : "wait", at: "" } as const;
+  if (stage === "ended") {
+    return [
+      { name: paidAt ? "Deposit paid" : "Deposit refunded", mark: "done", at: paidAt ? when(paidAt) : "" },
+      { name: "Job ended", mark: "done", at: "" },
+    ];
+  }
   return [
     { name: "Deposit paid", mark: paid ? "done" : "now", at: paid ? (paidAt ? when(paidAt) : "") : "Not yet" },
     {
@@ -28,6 +34,7 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
 
 function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "unpaid") return { label: "First preview", value: "After your deposit" };
+  if (view.stage === "ended") return { label: "Job", value: "Ended" };
   if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
   if (view.stage === "changes") return { label: "New preview", value: "Being made" };
@@ -77,15 +84,15 @@ export function JobSheet({ view }: { view: PortalView }) {
       <dl className="flex flex-col gap-1 px-5 pt-3.5 pb-4.5">
         <div className="flex justify-between gap-4">
           <dt>Deposit {money(view.depositCents, view.currency)}</dt>
-          <dd className="font-bold">{view.stage === "unpaid" ? "Not paid yet" : "Paid"}</dd>
+          <dd className="font-bold">{view.stage === "unpaid" ? "Not paid yet" : view.stage === "ended" && !view.paidAt ? "Refunded" : "Paid"}</dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt>Final payment {money(view.balanceCents, view.currency)}</dt>
-          <dd className="font-bold">{view.stage === "done" ? "Paid" : view.stage === "accepted" ? "Next" : "After you accept"}</dd>
+          <dd className="font-bold">{view.stage === "done" ? "Paid" : view.stage === "ended" ? "Not due" : view.stage === "accepted" ? "Next" : "After you accept"}</dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt>Change rounds left</dt>
-          <dd className="font-bold">{view.stage === "accepted" || view.stage === "done" ? "Closed" : view.roundsLeft}</dd>
+          <dd className="font-bold">{["accepted", "done", "ended"].includes(view.stage) ? "Closed" : view.roundsLeft}</dd>
         </div>
       </dl>
     </aside>

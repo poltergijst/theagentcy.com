@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { NextResponse, after } from "next/server";
+import { endProject } from "@/lib/end-project";
 import { CURRENCY, depositCents } from "@/lib/offer";
 import { triggerWorker } from "@/lib/project-access";
 import { getSupabase } from "@/lib/supabase";
@@ -29,9 +30,10 @@ export async function POST(request: Request) {
     );
   }
 
+  const stripe = new Stripe(stripeSecretKey);
   let event: Stripe.Event;
   try {
-    event = new Stripe(stripeSecretKey).webhooks.constructEvent(
+    event = stripe.webhooks.constructEvent(
       await request.text(),
       signature,
       stripeWebhookSecret
@@ -42,6 +44,15 @@ export async function POST(request: Request) {
       { error: "Invalid Stripe signature." },
       { status: 400 }
     );
+  }
+
+  if (event.type === "charge.refunded") {
+    try {
+      return NextResponse.json({ received: true, outcome: await handleRefund(stripe, event.data.object) });
+    } catch (error) {
+      console.error("Unable to process the refund.", error);
+      return NextResponse.json({ error: "Unable to process the refund." }, { status: 500 });
+    }
   }
 
   const failed = event.type === "checkout.session.async_payment_failed";
@@ -97,6 +108,46 @@ async function handleUnpaid(eventId: string, session: Stripe.Checkout.Session, o
     .eq("status", "awaiting_payment")
     .eq("stripe_session_id", session.id);
   if (error) throw error;
+}
+
+/** A full refund ends the job. After a partial refund it simply goes on. */
+async function handleRefund(stripe: Stripe, charge: Stripe.Charge) {
+  const payment = typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id;
+  if (!charge.refunded || !payment) return "ignored";
+  const { data: sessions } = await stripe.checkout.sessions.list({ payment_intent: payment, limit: 1 });
+  const session = sessions[0];
+  const projectId = session?.metadata?.projectId;
+  if (!projectId) return "ignored";
+
+  const supabase = getSupabase();
+  const { data: events, error } = await supabase
+    .from("payment_events")
+    .select("outcome")
+    .eq("session_id", session.id);
+  if (error) throw error;
+  // The payment itself wasn't handled yet, so Stripe has to send this again later.
+  if (!events.some((e) => !["processing", "failed"].includes(e.outcome))) {
+    throw new Error(`Refund for ${session.id} arrived before its payment.`);
+  }
+
+  // A payment that never matched started no work, so its refund ends nothing.
+  if (!events.some((e) => e.outcome === "mismatch")) {
+    const { data: current, error: projectError } = await supabase
+      .from("projects")
+      .select("id")
+      .eq("id", projectId)
+      .eq("stripe_session_id", session.id);
+    if (projectError) throw projectError;
+    if (current.length) await endProject(projectId, "Your deposit was refunded in full, so this job has ended.");
+  }
+
+  // Last, because a second attempt needs the old outcome to know what the payment was for.
+  const { error: outcomeError } = await supabase
+    .from("payment_events")
+    .update({ outcome: "refunded" })
+    .eq("session_id", session.id);
+  if (outcomeError) throw outcomeError;
+  return "refunded";
 }
 
 async function handlePayment(eventId: string, session: Stripe.Checkout.Session) {

@@ -1,6 +1,6 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextResponse, type NextRequest } from 'next/server';
 import { runRetention } from '@/lib/retention';
+import { hasSecret } from '@/lib/server-secret';
 
 export const maxDuration = 300;
 
@@ -9,12 +9,7 @@ export const maxDuration = 300;
  * It only counts until RETENTION_DELETE is "true".
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  const given = Buffer.from(req.headers.get('authorization') ?? '');
-  const expected = Buffer.from(`Bearer ${secret}`);
-  if (!secret || given.length !== expected.length || !timingSafeEqual(given, expected)) {
-    return NextResponse.json({ error: 'Not found.' }, { status: 404 });
-  }
+  if (!hasSecret(req, 'CRON_SECRET')) return NextResponse.json({ error: 'Not found.' }, { status: 404 });
 
   const remove = process.env.RETENTION_DELETE === 'true';
   try {
