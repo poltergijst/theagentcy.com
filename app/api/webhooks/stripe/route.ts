@@ -1,8 +1,9 @@
-import { createClient } from "@supabase/supabase-js";
 import { GoogleGenAI } from "@google/genai";
 import Stripe from "stripe";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { AGENT_PROMPTS } from "@/lib/agents/prompts";
+import { triggerWorker } from "@/lib/project-access";
+import { getSupabase } from "@/lib/supabase";
 
 type BacklogTicket = {
   agent: string;
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const supabase = createClient(supabaseUrl, supabaseServiceRoleKey);
+  const supabase = getSupabase();
   const { data: existingTasks, error: existingTasksError } = await supabase
     .from("agency_tasks")
     .select("id")
@@ -96,11 +97,19 @@ export async function POST(request: Request) {
   }
 
   if (existingTasks?.length) {
-    fetch(`${siteUrl}/api/worker/execute`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ projectId }),
-    }).catch(console.error);
+    const { data: started, error: startedError } = await supabase
+      .from("projects")
+      .select("id, access_token")
+      .eq("id", projectId)
+      .single();
+    if (startedError) {
+      console.error("Unable to load the started project.", startedError);
+      return NextResponse.json(
+        { error: "Unable to load the project." },
+        { status: 500 }
+      );
+    }
+    after(() => triggerWorker(started));
 
     return NextResponse.json({
       ok: true,
@@ -126,21 +135,6 @@ export async function POST(request: Request) {
     console.error("Unable to update project status.", projectError);
     return NextResponse.json(
       { error: "Unable to update project status." },
-      { status: 500 }
-    );
-  }
-
-  const { error: messageError } = await supabase.from("messages").insert({
-    project_id: projectId,
-    sender_role: "pm_agent",
-    content:
-      "Deposit confirmed. I have briefed the Product Owner and assigned your dedicated agent squad. Work is starting now.",
-  });
-
-  if (messageError) {
-    console.error("Unable to create deposit confirmation message.", messageError);
-    return NextResponse.json(
-      { error: "Unable to create project message." },
       { status: 500 }
     );
   }
@@ -202,36 +196,53 @@ export async function POST(request: Request) {
     });
   }
 
-  if (tickets.length) {
-    const tasksToInsert = tickets.map((ticket) => ({
-      project_id: projectId,
-      assigned_agent: ticket.agent,
-      title: ticket.title,
-      input_artifact: {
-        acceptance_criteria: ticket.acceptance_criteria,
-        prd: typeof backlog.prd_markdown === "string" ? backlog.prd_markdown : "",
-      },
-      status: "pending",
-    }));
-
-    const { error: insertError } = await supabase
-      .from("agency_tasks")
-      .insert(tasksToInsert);
-
-    if (insertError) {
-      console.error("Unable to insert generated agency tasks.", insertError);
-      return NextResponse.json(
-        { error: "Unable to save the generated backlog." },
-        { status: 500 }
-      );
-    }
+  // An empty backlog must fail, so that Stripe sends the event again.
+  if (!tickets.length) {
+    return NextResponse.json(
+      { error: "Product Owner returned no tickets." },
+      { status: 502 }
+    );
   }
 
-  fetch(`${siteUrl}/api/worker/execute`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ projectId }),
-  }).catch(console.error);
+  const tasksToInsert = tickets.map((ticket) => ({
+    project_id: projectId,
+    assigned_agent: ticket.agent,
+    title: ticket.title,
+    input_artifact: {
+      acceptance_criteria: ticket.acceptance_criteria,
+      prd: typeof backlog.prd_markdown === "string" ? backlog.prd_markdown : "",
+    },
+    status: "pending",
+  }));
+
+  const { error: insertError } = await supabase
+    .from("agency_tasks")
+    .insert(tasksToInsert);
+
+  if (insertError) {
+    console.error("Unable to insert generated agency tasks.", insertError);
+    return NextResponse.json(
+      { error: "Unable to save the generated backlog." },
+      { status: 500 }
+    );
+  }
+
+  const { error: messageError } = await supabase.from("messages").insert({
+    project_id: projectId,
+    sender_role: "pm_agent",
+    content:
+      "Deposit confirmed. I have briefed the Product Owner and assigned your dedicated agent squad. Work is starting now.",
+  });
+
+  if (messageError) {
+    console.error("Unable to create deposit confirmation message.", messageError);
+    return NextResponse.json(
+      { error: "Unable to create project message." },
+      { status: 500 }
+    );
+  }
+
+  after(() => triggerWorker(project));
 
   return NextResponse.json({ ok: true, ticketsCreated: tickets.length });
 }

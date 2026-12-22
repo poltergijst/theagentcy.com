@@ -1,12 +1,6 @@
 "use client";
 
 import { Suspense, use, useCallback, useEffect, useState } from "react";
-import { createClient } from "@supabase/supabase-js";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
 
 type Project = {
   id: string;
@@ -56,29 +50,15 @@ function PortalBoard({ params }: PortalProps) {
   const [error, setError] = useState<string | null>(null);
 
   const fetchBoard = useCallback(async () => {
-    const [projectResult, taskResult, messageResult] = await Promise.all([
-      supabase.from("projects").select("*").eq("id", projectId).single(),
-      supabase
-        .from("agency_tasks")
-        .select("*")
-        .eq("project_id", projectId)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("messages")
-        .select("*")
-        .eq("project_id", projectId)
-        .order("created_at", { ascending: true }),
-    ]);
-
-    const queryError =
-      projectResult.error ?? taskResult.error ?? messageResult.error;
-    if (queryError) {
-      throw queryError;
+    const response = await fetch(`/api/portal/${projectId}`);
+    const board = await response.json();
+    if (!response.ok) {
+      throw new Error(board.error || "Unable to load project data.");
     }
 
-    setProject(projectResult.data);
-    setTasks(taskResult.data ?? []);
-    setMessages(messageResult.data ?? []);
+    setProject(board.project);
+    setTasks(board.tasks);
+    setMessages(board.messages);
     setError(null);
   }, [projectId]);
 
@@ -190,7 +170,8 @@ function PortalBoard({ params }: PortalProps) {
               Status:{" "}
               <strong className="text-emerald-400">{project.status}</strong>
             </span>
-            {project.status === "awaiting_payment" && (
+            {process.env.NODE_ENV === "development" &&
+              project.status === "awaiting_payment" && (
               <button
                 onClick={simulatePayment}
                 disabled={simulatingPayment}
@@ -203,7 +184,7 @@ function PortalBoard({ params }: PortalProps) {
             )}
             <button
               onClick={triggerNextAgentStep}
-              disabled={runningWorker}
+              disabled={runningWorker || project.status !== "in_progress"}
               className="bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-neutral-950 font-semibold text-xs px-4 py-2 rounded-lg transition"
             >
               {runningWorker ? "Agent Working..." : "▶ Run Next Autonomous Step"}
@@ -246,7 +227,9 @@ function PortalBoard({ params }: PortalProps) {
                             ? "text-emerald-400"
                             : task.status === "running"
                               ? "text-amber-400 animate-pulse"
-                              : "text-neutral-500"
+                              : task.status === "failed"
+                                ? "text-red-400"
+                                : "text-neutral-500"
                         }`}
                       >
                         ● {task.status}
@@ -260,7 +243,7 @@ function PortalBoard({ params }: PortalProps) {
                     {Boolean(task.output_artifact) && (
                       <details className="text-xs bg-neutral-950 border border-neutral-800 rounded-lg p-3">
                         <summary className="cursor-pointer font-mono text-emerald-400">
-                          View Generated Deliverable &amp; QA Sign-off
+                          View Generated Deliverable &amp; QA Result
                         </summary>
                         <pre className="mt-3 overflow-x-auto text-neutral-300 whitespace-pre-wrap">
                           {JSON.stringify(task.output_artifact, null, 2)}

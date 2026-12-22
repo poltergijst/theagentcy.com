@@ -1,0 +1,44 @@
+import { NextResponse, type NextRequest } from 'next/server';
+import { authorizeProject } from '@/lib/project-access';
+import { getSupabase } from '@/lib/supabase';
+
+export async function GET(
+  req: NextRequest,
+  { params }: { params: Promise<{ projectId: string }> }
+) {
+  const { projectId } = await params;
+  try {
+    const project = await authorizeProject(req, projectId);
+    if (!project) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
+
+    const supabase = getSupabase();
+    const [tasks, messages] = await Promise.all([
+      supabase
+        .from('agency_tasks')
+        .select('id, assigned_agent, status, title, output_artifact')
+        .eq('project_id', project.id)
+        .order('created_at', { ascending: true }),
+      supabase
+        .from('messages')
+        .select('id, sender_role, content')
+        .eq('project_id', project.id)
+        .order('created_at', { ascending: true }),
+    ]);
+    if (tasks.error) throw tasks.error;
+    if (messages.error) throw messages.error;
+
+    return NextResponse.json(
+      {
+        project: { id: project.id, status: project.status, scope_json: project.scope_json },
+        tasks: tasks.data,
+        messages: messages.data,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (error) {
+    console.error('Unable to load the portal.', error);
+    return NextResponse.json({ error: 'Unable to load project data.' }, { status: 500 });
+  }
+}

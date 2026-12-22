@@ -1,15 +1,9 @@
-import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
 import { GoogleGenAI } from '@google/genai';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
+import { getSupabase } from '@/lib/supabase';
 
 // Fixed tier prices. Never trust a price written by the model: a client can talk it down.
 const TIER_PRICE_CENTS: Record<string, number> = {
@@ -18,7 +12,7 @@ const TIER_PRICE_CENTS: Record<string, number> = {
   marketing_campaign: 200000,
 };
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
   try {
     return await handleChat(req);
   } catch (error) {
@@ -30,24 +24,41 @@ export async function POST(req: Request) {
   }
 }
 
-async function handleChat(req: Request) {
+async function handleChat(req: NextRequest) {
   const { projectId, message, clientEmail } = await req.json();
 
   if (typeof message !== 'string' || !message.trim()) {
     return NextResponse.json({ error: 'message is required' }, { status: 400 });
   }
 
-  // 1. Ensure project record exists
-  let activeProjectId = projectId;
-  if (!activeProjectId) {
+  const supabase = getSupabase();
+  const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+  // 1. Load the project this browser has access to, or start a new one
+  let project: { id: string; status: string; access_token: string };
+  if (projectId) {
+    const existing = await authorizeProject(req, projectId);
+    if (!existing) {
+      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+    }
+    // A new quote would reset a project that is already paid for.
+    if (!['discovery', 'quoted', 'awaiting_payment'].includes(existing.status)) {
+      return NextResponse.json(
+        { error: 'This project has already started. Follow it in your portal.' },
+        { status: 409 }
+      );
+    }
+    project = existing;
+  } else {
     const { data: newProj, error: projectError } = await supabase
       .from('projects')
       .insert({ client_email: clientEmail || null, status: 'discovery' })
-      .select()
+      .select('id, status, access_token')
       .single();
     if (projectError) throw projectError;
-    activeProjectId = newProj.id;
+    project = newProj;
   }
+  const activeProjectId = project.id;
 
   // 2. Save client message
   const { error: messageError } = await supabase.from('messages').insert({
@@ -92,6 +103,7 @@ async function handleChat(req: Request) {
 
       // Finance Agent: Generate Stripe Checkout Link (50% Deposit)
       const depositCents = Math.round(priceCents * 0.5);
+      const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         line_items: [
@@ -136,10 +148,12 @@ async function handleChat(req: Request) {
     metadata: paymentUrl ? { payment_url: paymentUrl, scope: scopeData } : {},
   });
 
-  return NextResponse.json({
+  const res = NextResponse.json({
     projectId: activeProjectId,
     reply: cleanReply,
     paymentUrl,
     scope: scopeData,
   });
+  grantProjectAccess(res, project);
+  return res;
 }

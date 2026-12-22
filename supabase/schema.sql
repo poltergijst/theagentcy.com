@@ -16,6 +16,7 @@ create table projects (
   stripe_session_id text,
   github_repo_url text,
   preview_url text,
+  access_token uuid not null default gen_random_uuid(),
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
 );
@@ -42,3 +43,9 @@ create table agency_tasks (
   retry_count integer default 0,
   created_at timestamp with time zone default now()
 );
+
+-- 6. Row Level Security. No policies on purpose: the public key can read and write nothing.
+-- The server uses the service role key, which bypasses RLS.
+alter table projects enable row level security;
+alter table messages enable row level security;
+alter table agency_tasks enable row level security;
