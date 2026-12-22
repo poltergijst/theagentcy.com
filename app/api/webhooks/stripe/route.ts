@@ -1,37 +1,19 @@
-import { GoogleGenAI } from "@google/genai";
 import Stripe from "stripe";
 import { NextResponse, after } from "next/server";
-import { AGENT_MODEL } from "@/lib/agents/model";
-import { AGENT_PROMPTS } from "@/lib/agents/prompts";
+import { CURRENCY, depositCents } from "@/lib/offer";
 import { triggerWorker } from "@/lib/project-access";
 import { getSupabase } from "@/lib/supabase";
 
-type BacklogTicket = {
-  agent: string;
-  title: string;
-  acceptance_criteria: unknown;
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+// The second event arrives when a delayed payment method, such as a bank transfer, succeeds.
+const PAYMENT_EVENTS = [
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+];
 
 export async function POST(request: Request) {
   const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
   const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const geminiApiKey = process.env.GEMINI_API_KEY;
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-
-  if (
-    !stripeSecretKey ||
-    !stripeWebhookSecret ||
-    !supabaseUrl ||
-    !supabaseServiceRoleKey ||
-    !geminiApiKey ||
-    !siteUrl
-  ) {
+  if (!stripeSecretKey || !stripeWebhookSecret || !process.env.NEXT_PUBLIC_SITE_URL) {
     console.error("Stripe webhook is missing required server configuration.");
     return NextResponse.json(
       { error: "Webhook configuration is incomplete." },
@@ -47,13 +29,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const stripe = new Stripe(stripeSecretKey);
-  const payload = await request.text();
   let event: Stripe.Event;
-
   try {
-    event = stripe.webhooks.constructEvent(
-      payload,
+    event = new Stripe(stripeSecretKey).webhooks.constructEvent(
+      await request.text(),
       signature,
       stripeWebhookSecret
     );
@@ -65,7 +44,7 @@ export async function POST(request: Request) {
     );
   }
 
-  if (event.type !== "checkout.session.completed") {
+  if (!PAYMENT_EVENTS.includes(event.type)) {
     return NextResponse.json({ received: true });
   }
 
@@ -74,176 +53,107 @@ export async function POST(request: Request) {
     return NextResponse.json({ received: true, skipped: "Payment is not paid." });
   }
 
-  const projectId = session.metadata?.projectId;
-  if (!projectId) {
+  try {
+    const outcome = await handlePayment(event.id, session);
+    return NextResponse.json({ received: true, outcome });
+  } catch (error) {
+    // An error status makes Stripe send the event again.
+    console.error("Unable to process the payment.", error);
     return NextResponse.json(
-      { error: "Checkout session is missing projectId metadata." },
-      { status: 400 }
+      { error: "Unable to process the payment." },
+      { status: 500 }
     );
   }
+}
+
+async function handlePayment(eventId: string, session: Stripe.Checkout.Session) {
+  const supabase = getSupabase();
+  const projectId = session.metadata?.projectId ?? null;
+
+  const { error: recordError } = await supabase.from("payment_events").upsert(
+    {
+      id: eventId,
+      session_id: session.id,
+      project_id: projectId,
+      amount_cents: session.amount_total,
+      currency: session.currency,
+    },
+    { onConflict: "id", ignoreDuplicates: true }
+  );
+  if (recordError) throw recordError;
+
+  const outcome = await startPaidProject(projectId, session);
+
+  const { error: outcomeError } = await supabase
+    .from("payment_events")
+    .update({ outcome })
+    .eq("id", eventId);
+  if (outcomeError) throw outcomeError;
+
+  if (outcome === "mismatch") {
+    console.error(
+      `OWNER ACTION: payment ${session.id} does not match the current quote of project ${projectId}. No work was started. Check it in Stripe and refund it.`
+    );
+  }
+  return outcome;
+}
+
+/** Starts work only when this session is the project's current quote, with the same amount and currency. */
+async function startPaidProject(
+  projectId: string | null,
+  session: Stripe.Checkout.Session
+) {
+  if (!projectId) return "mismatch";
 
   const supabase = getSupabase();
-  const { data: existingTasks, error: existingTasksError } = await supabase
-    .from("agency_tasks")
-    .select("id")
-    .eq("project_id", projectId)
+  const { data, error } = await supabase
+    .from("projects")
+    .select("id, status, access_token, quoted_amount_cents, stripe_session_id")
+    .eq("id", projectId)
     .limit(1);
+  if (error) throw error;
 
-  if (existingTasksError) {
-    console.error("Unable to check existing project tasks.", existingTasksError);
-    return NextResponse.json(
-      { error: "Unable to load project tasks." },
-      { status: 500 }
-    );
+  const project = data[0];
+  if (
+    !project ||
+    project.stripe_session_id !== session.id ||
+    session.currency !== CURRENCY ||
+    session.amount_total !== depositCents(project.quoted_amount_cents)
+  ) {
+    return "mismatch";
   }
 
-  if (existingTasks?.length) {
-    const { data: started, error: startedError } = await supabase
+  // Only one delivery can win this update, also when Stripe sends the event twice at once.
+  const { data: started, error: startError } = await supabase
+    .from("projects")
+    .update({ status: "in_progress", updated_at: new Date().toISOString() })
+    .eq("id", projectId)
+    .eq("status", "awaiting_payment")
+    .eq("stripe_session_id", session.id)
+    .select("id");
+  if (startError) throw startError;
+
+  if (started.length) {
+    const { error: messageError } = await supabase.from("messages").insert({
+      project_id: projectId,
+      sender_role: "pm_agent",
+      content:
+        "Deposit confirmed. I have briefed the Product Owner and assigned your dedicated agent squad. Work is starting now.",
+    });
+    // The payment counts, so a missing message must not stop the work.
+    if (messageError) console.error("Unable to post the deposit message.", messageError);
+  } else if (project.status === "awaiting_payment") {
+    // Another delivery started it, or a new quote replaced this one just now.
+    const { data: now, error: nowError } = await supabase
       .from("projects")
-      .select("id, access_token")
+      .select("stripe_session_id")
       .eq("id", projectId)
       .single();
-    if (startedError) {
-      console.error("Unable to load the started project.", startedError);
-      return NextResponse.json(
-        { error: "Unable to load the project." },
-        { status: 500 }
-      );
-    }
-    after(() => triggerWorker(started));
-
-    return NextResponse.json({
-      ok: true,
-      alreadyStarted: true,
-    });
+    if (nowError) throw nowError;
+    if (now.stripe_session_id !== session.id) return "mismatch";
   }
 
-  const { data: project, error: projectError } = await supabase
-    .from("projects")
-    .update({ status: "in_progress" })
-    .eq("id", projectId)
-    .select()
-    .single();
-
-  if (projectError) {
-    if (projectError.code === "PGRST116") {
-      return NextResponse.json(
-        { error: "Project not found." },
-        { status: 404 }
-      );
-    }
-
-    console.error("Unable to update project status.", projectError);
-    return NextResponse.json(
-      { error: "Unable to update project status." },
-      { status: 500 }
-    );
-  }
-
-  let generatedContent: string | undefined;
-  try {
-    const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-    const poResponse = await ai.models.generateContent({
-      model: AGENT_MODEL,
-      contents: `${AGENT_PROMPTS.PRODUCT_OWNER}\n\nAPPROVED SCOPE:\n${JSON.stringify(
-        project.scope_json
-      )}`,
-      config: { responseMimeType: "application/json" },
-    });
-    generatedContent = poResponse.text;
-  } catch (error) {
-    console.error("Unable to generate the project backlog.", error);
-    return NextResponse.json(
-      { error: "Unable to generate the project backlog." },
-      { status: 502 }
-    );
-  }
-
-  let backlog: unknown;
-  try {
-    backlog = JSON.parse(generatedContent || '{"tickets":[]}');
-  } catch (error) {
-    console.error("Product Owner returned invalid JSON.", error);
-    return NextResponse.json(
-      { error: "Product Owner returned invalid backlog data." },
-      { status: 502 }
-    );
-  }
-
-  if (!isRecord(backlog) || !Array.isArray(backlog.tickets)) {
-    return NextResponse.json(
-      { error: "Product Owner returned an invalid ticket list." },
-      { status: 502 }
-    );
-  }
-
-  const tickets: BacklogTicket[] = [];
-  for (const ticket of backlog.tickets) {
-    if (
-      !isRecord(ticket) ||
-      typeof ticket.agent !== "string" ||
-      typeof ticket.title !== "string"
-    ) {
-      return NextResponse.json(
-        { error: "Product Owner returned an invalid ticket." },
-        { status: 502 }
-      );
-    }
-
-    tickets.push({
-      agent: ticket.agent,
-      title: ticket.title,
-      acceptance_criteria: ticket.acceptance_criteria,
-    });
-  }
-
-  // An empty backlog must fail, so that Stripe sends the event again.
-  if (!tickets.length) {
-    return NextResponse.json(
-      { error: "Product Owner returned no tickets." },
-      { status: 502 }
-    );
-  }
-
-  const tasksToInsert = tickets.map((ticket) => ({
-    project_id: projectId,
-    assigned_agent: ticket.agent,
-    title: ticket.title,
-    input_artifact: {
-      acceptance_criteria: ticket.acceptance_criteria,
-      prd: typeof backlog.prd_markdown === "string" ? backlog.prd_markdown : "",
-    },
-    status: "pending",
-  }));
-
-  const { error: insertError } = await supabase
-    .from("agency_tasks")
-    .insert(tasksToInsert);
-
-  if (insertError) {
-    console.error("Unable to insert generated agency tasks.", insertError);
-    return NextResponse.json(
-      { error: "Unable to save the generated backlog." },
-      { status: 500 }
-    );
-  }
-
-  const { error: messageError } = await supabase.from("messages").insert({
-    project_id: projectId,
-    sender_role: "pm_agent",
-    content:
-      "Deposit confirmed. I have briefed the Product Owner and assigned your dedicated agent squad. Work is starting now.",
-  });
-
-  if (messageError) {
-    console.error("Unable to create deposit confirmation message.", messageError);
-    return NextResponse.json(
-      { error: "Unable to create project message." },
-      { status: 500 }
-    );
-  }
-
+  // The AI work runs in the worker, after Stripe has its answer.
   after(() => triggerWorker(project));
-
-  return NextResponse.json({ ok: true, ticketsCreated: tickets.length });
+  return started.length ? "started" : "already_started";
 }

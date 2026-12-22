@@ -4,15 +4,26 @@ import { GoogleGenAI } from '@google/genai';
 import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
 import { MAX_MESSAGE_LENGTH, allowChatMessage } from '@/lib/chat-limits';
+import { CURRENCY, SERVICES, depositCents, isAvailable } from '@/lib/offer';
 import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
 import { getSupabase } from '@/lib/supabase';
 
-// Fixed tier prices. Never trust a price written by the model: a client can talk it down.
-const TIER_PRICE_CENTS: Record<string, number> = {
-  landing_page: 150000,
-  saas_mvp: 450000,
-  marketing_campaign: 200000,
-};
+// Before payment. After it, a new quote would reset work that is paid for.
+const OPEN_STATUSES = ['discovery', 'quoted', 'awaiting_payment'];
+
+/** Makes a payment link unusable. Returns false when the client has already paid with it. */
+async function closeQuote(stripe: Stripe, sessionId: string) {
+  try {
+    await stripe.checkout.sessions.expire(sessionId);
+    return true;
+  } catch (error) {
+    // Only an open session can expire, so find out what this one is.
+    const { status } = await stripe.checkout.sessions.retrieve(sessionId);
+    if (status === 'expired') return true;
+    if (status === 'complete') return false;
+    throw error;
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -43,7 +54,12 @@ async function handleChat(req: NextRequest) {
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   // 1. Load the project this browser has access to, or start a new one
-  let project: { id: string; status: string; access_token: string };
+  let project: { id: string; status: string; access_token: string; stripe_session_id: string | null };
+  const alreadyPaid = () =>
+    NextResponse.json(
+      { error: 'We already received a payment for this project. Follow it in your portal.' },
+      { status: 409 }
+    );
   const tooMany = () =>
     NextResponse.json(
       { error: 'You have reached the message limit. Please try again later.' },
@@ -55,7 +71,7 @@ async function handleChat(req: NextRequest) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }
     // A new quote would reset a project that is already paid for.
-    if (!['discovery', 'quoted', 'awaiting_payment'].includes(existing.status)) {
+    if (!OPEN_STATUSES.includes(existing.status)) {
       return NextResponse.json(
         { error: 'This project has already started. Follow it in your portal.' },
         { status: 409 }
@@ -68,7 +84,7 @@ async function handleChat(req: NextRequest) {
     const { data: newProj, error: projectError } = await supabase
       .from('projects')
       .insert({ client_email: clientEmail || null, status: 'discovery' })
-      .select('id, status, access_token')
+      .select('id, status, access_token, stripe_session_id')
       .single();
     if (projectError) throw projectError;
     project = newProj;
@@ -111,25 +127,35 @@ async function handleChat(req: NextRequest) {
     cleanReply = rawText.replace(scopeMatch[0], '').trim();
     scopeData = JSON.parse(scopeMatch[1]);
 
-    if (scopeData.ready_to_quote) {
-      const priceCents = TIER_PRICE_CENTS[scopeData.service_track];
-      if (!priceCents) throw new Error(`Unknown service track: ${scopeData.service_track}`);
+    const track: unknown = scopeData.service_track;
+
+    if (scopeData.ready_to_quote && !isAvailable(track)) {
+      console.error(`Refused a quote for an unavailable service: ${track}`);
+      cleanReply = "That service isn't available yet. I can scope a landing page for you if that helps.";
+      scopeData = null;
+    } else if (scopeData.ready_to_quote && isAvailable(track)) {
+      // Never trust a price written by the model: a client can talk it down.
+      const { priceCents } = SERVICES[track];
       scopeData.price_cents = priceCents;
 
       // Finance Agent: Generate Stripe Checkout Link (50% Deposit)
-      const depositCents = Math.round(priceCents * 0.5);
       const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+      // The old link must stop working, or it could pay for this new scope.
+      if (project.stripe_session_id && !(await closeQuote(stripe, project.stripe_session_id))) {
+        return alreadyPaid();
+      }
+
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         line_items: [
           {
             price_data: {
-              currency: 'usd',
+              currency: CURRENCY,
               product_data: {
-                name: `Agentcy.com — ${scopeData.project_title} (50% Kickoff Deposit)`,
+                name: `The agentcy — ${scopeData.project_title} (50% Kickoff Deposit)`,
                 description: scopeData.summary,
               },
-              unit_amount: depositCents,
+              unit_amount: depositCents(priceCents),
             },
             quantity: 1,
           },
@@ -141,17 +167,23 @@ async function handleChat(req: NextRequest) {
 
       paymentUrl = session.url;
 
-      const { error: quoteError } = await supabase
+      const { data: quoted, error: quoteError } = await supabase
         .from('projects')
         .update({
-          service_track: scopeData.service_track,
+          service_track: track,
           scope_json: scopeData,
           quoted_amount_cents: priceCents,
           stripe_session_id: session.id,
           status: 'awaiting_payment',
         })
-        .eq('id', activeProjectId);
+        .eq('id', activeProjectId)
+        .in('status', OPEN_STATUSES)
+        .select('id');
       if (quoteError) throw quoteError;
+      if (!quoted.length) {
+        await closeQuote(stripe, session.id);
+        return alreadyPaid();
+      }
     }
   }
 

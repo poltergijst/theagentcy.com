@@ -10,7 +10,7 @@ export default function AgentcyHome() {
     {
       role: 'sales_agent',
       content:
-        "Welcome to Agentcy.com. I'm your Account Executive. Tell me what you want to launch—a high-converting landing page, a full-stack SaaS MVP, or an automated growth campaign—and our autonomous team will scope and build it.",
+        "Welcome to The agentcy. I'm your Account Executive. Tell me about the landing page you want to launch, and our autonomous team will scope and build it.",
       paymentUrl: null as string | null,
     },
   ]);
@@ -63,7 +63,7 @@ export default function AgentcyHome() {
       {/* Header */}
       <header className="max-w-4xl w-full flex justify-between items-center mb-16">
         <div className="text-xl font-bold tracking-tight">
-          agentcy<span className="text-emerald-400">.com</span>
+          the <span className="text-emerald-400">agentcy</span>
         </div>
         <span className="text-xs font-mono uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-3 py-1 rounded-full">
           ● Autonomous Squads Online

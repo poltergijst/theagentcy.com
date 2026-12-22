@@ -35,8 +35,9 @@ export async function GET(
     const running = tasks.data.filter((t) => t.status === 'running');
     if (
       project.status === 'in_progress' &&
-      tasks.data.length > 0 &&
-      running.every((t) => isStuck(t.started_at))
+      (tasks.data.length
+        ? running.every((t) => isStuck(t.started_at))
+        : isStuck(project.planning_started_at))
     ) {
       after(() => triggerWorker(project));
     }

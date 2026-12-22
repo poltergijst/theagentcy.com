@@ -17,6 +17,8 @@ create table projects (
   github_repo_url text,
   preview_url text,
   access_token uuid not null default gen_random_uuid(),
+  planning_started_at timestamp with time zone,
+  planning_attempts integer not null default 0,
   created_at timestamp with time zone default now(),
   updated_at timestamp with time zone default now()
 );
@@ -87,3 +89,17 @@ grant execute on function count_usage(text, integer) to service_role;
 
 -- New Supabase projects may not grant this by default.
 grant all on projects, messages, agency_tasks, usage_counters to service_role;
+
+-- Every payment Stripe reported. Refund the rows with outcome 'mismatch'.
+create table if not exists payment_events (
+  id text primary key,
+  session_id text not null,
+  project_id uuid,
+  amount_cents integer,
+  currency text,
+  outcome text not null default 'received'
+    check (outcome in ('received', 'started', 'already_started', 'mismatch')),
+  created_at timestamp with time zone not null default now()
+);
+alter table payment_events enable row level security;
+grant all on payment_events to service_role;

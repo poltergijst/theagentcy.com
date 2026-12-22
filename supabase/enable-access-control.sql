@@ -1,5 +1,7 @@
 -- Run on a database whose tables already exist. Keeps all data, and is safe to run again.
 alter table projects add column if not exists access_token uuid not null default gen_random_uuid();
+alter table projects add column if not exists planning_started_at timestamp with time zone;
+alter table projects add column if not exists planning_attempts integer not null default 0;
 alter table agency_tasks add column if not exists started_at timestamp with time zone;
 
 -- No policies on purpose: the public key can read and write nothing.
@@ -44,3 +46,17 @@ grant execute on function count_usage(text, integer) to service_role;
 
 -- New Supabase projects may not grant this by default.
 grant all on projects, messages, agency_tasks, usage_counters to service_role;
+
+-- Every payment Stripe reported. Refund the rows with outcome 'mismatch'.
+create table if not exists payment_events (
+  id text primary key,
+  session_id text not null,
+  project_id uuid,
+  amount_cents integer,
+  currency text,
+  outcome text not null default 'received'
+    check (outcome in ('received', 'started', 'already_started', 'mismatch')),
+  created_at timestamp with time zone not null default now()
+);
+alter table payment_events enable row level security;
+grant all on payment_events to service_role;

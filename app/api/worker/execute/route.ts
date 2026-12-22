@@ -2,6 +2,7 @@ import { NextResponse, after, type NextRequest } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
 import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
+import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
@@ -26,9 +27,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'idle', message: 'This project has no work in progress.' });
     }
 
+    const supabase = getSupabase();
+    const { data: anyTask, error: anyTaskError } = await supabase
+      .from('agency_tasks')
+      .select('id')
+      .eq('project_id', project.id)
+      .limit(1);
+    if (anyTaskError) throw anyTaskError;
+    if (!anyTask.length) {
+      if (await planProject(project.id)) after(() => triggerWorker(project));
+      return NextResponse.json({ status: 'planning' });
+    }
+
     await releaseStuckTasks(project.id);
 
-    const supabase = getSupabase();
     const { data: pending, error: pendingError } = await supabase
       .from('agency_tasks')
       .select('*')

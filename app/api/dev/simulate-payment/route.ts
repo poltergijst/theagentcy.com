@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { CURRENCY, depositCents } from "@/lib/offer";
+import { authorizeProject } from "@/lib/project-access";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   if (process.env.NODE_ENV !== "development") {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
@@ -22,6 +24,14 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "projectId is required." },
       { status: 400 }
+    );
+  }
+
+  const project = await authorizeProject(request, body.projectId);
+  if (!project?.stripe_session_id) {
+    return NextResponse.json(
+      { error: "This project has no open quote." },
+      { status: 404 }
     );
   }
 
@@ -53,9 +63,11 @@ export async function POST(request: Request) {
     created: Math.floor(Date.now() / 1000),
     data: {
       object: {
-        id: `cs_test_${randomUUID().replaceAll("-", "")}`,
+        id: project.stripe_session_id,
         object: "checkout.session",
-        metadata: { projectId: body.projectId },
+        metadata: { projectId: project.id },
+        amount_total: depositCents(project.quoted_amount_cents),
+        currency: CURRENCY,
         payment_status: "paid",
       },
     },
