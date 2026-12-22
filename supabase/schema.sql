@@ -41,6 +41,7 @@ create table agency_tasks (
   output_artifact jsonb,
   status text default 'pending' check (status in ('pending', 'running', 'failed', 'completed')),
   retry_count integer default 0,
+  started_at timestamp with time zone,
   created_at timestamp with time zone default now()
 );
 
@@ -49,3 +50,40 @@ create table agency_tasks (
 alter table projects enable row level security;
 alter table messages enable row level security;
 alter table agency_tasks enable row level security;
+
+-- Counts requests per key and time window. Used to limit the public chat.
+create table if not exists usage_counters (
+  key text not null,
+  window_start timestamp with time zone not null,
+  count integer not null default 0,
+  primary key (key, window_start)
+);
+alter table usage_counters enable row level security;
+
+create or replace function count_usage(usage_key text, window_seconds integer)
+returns integer
+language plpgsql
+set search_path = public
+as $$
+declare
+  current_window timestamp with time zone :=
+    to_timestamp(floor(extract(epoch from now()) / window_seconds) * window_seconds);
+  total integer;
+begin
+  delete from usage_counters where window_start < now() - interval '2 days';
+
+  insert into usage_counters as u (key, window_start, count)
+  values (usage_key, current_window, 1)
+  on conflict (key, window_start) do update set count = u.count + 1
+  returning u.count into total;
+
+  return total;
+end;
+$$;
+
+-- Only the server may call it.
+revoke execute on function count_usage(text, integer) from public, anon, authenticated;
+grant execute on function count_usage(text, integer) to service_role;
+
+-- New Supabase projects may not grant this by default.
+grant all on projects, messages, agency_tasks, usage_counters to service_role;

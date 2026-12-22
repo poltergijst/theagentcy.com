@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from 'next/server';
-import { authorizeProject } from '@/lib/project-access';
+import { NextResponse, after, type NextRequest } from 'next/server';
+import { authorizeProject, triggerWorker } from '@/lib/project-access';
+import { isStuck } from '@/lib/stuck-tasks';
 import { getSupabase } from '@/lib/supabase';
 
 export async function GET(
@@ -17,7 +18,7 @@ export async function GET(
     const [tasks, messages] = await Promise.all([
       supabase
         .from('agency_tasks')
-        .select('id, assigned_agent, status, title, output_artifact')
+        .select('id, assigned_agent, status, title, output_artifact, started_at')
         .eq('project_id', project.id)
         .order('created_at', { ascending: true }),
       supabase
@@ -28,6 +29,17 @@ export async function GET(
     ]);
     if (tasks.error) throw tasks.error;
     if (messages.error) throw messages.error;
+
+    // The worker calls itself after each task. When the server stopped midway that chain
+    // is broken, so restart it from here. Claims keep two workers off the same task.
+    const running = tasks.data.filter((t) => t.status === 'running');
+    if (
+      project.status === 'in_progress' &&
+      tasks.data.length > 0 &&
+      running.every((t) => isStuck(t.started_at))
+    ) {
+      after(() => triggerWorker(project));
+    }
 
     return NextResponse.json(
       {

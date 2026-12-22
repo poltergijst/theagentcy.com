@@ -1,13 +1,12 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
+import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { getSupabase } from '@/lib/supabase';
+import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
 export const maxDuration = 300;
-
-const MODEL = 'gemini-2.5-pro';
-const MAX_RETRIES = 3;
 
 const PROMPTS: Record<string, string> = {
   architect: AGENT_PROMPTS.TECH_ARCHITECT,
@@ -27,6 +26,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ status: 'idle', message: 'This project has no work in progress.' });
     }
 
+    await releaseStuckTasks(project.id);
+
     const supabase = getSupabase();
     const { data: pending, error: pendingError } = await supabase
       .from('agency_tasks')
@@ -45,7 +46,7 @@ export async function POST(req: NextRequest) {
     // Claim the task. The status filter means only one worker can win it.
     const { data: claimed, error: claimError } = await supabase
       .from('agency_tasks')
-      .update({ status: 'running' })
+      .update({ status: 'running', started_at: new Date().toISOString() })
       .eq('id', pending[0].id)
       .eq('status', 'pending')
       .select();
@@ -59,7 +60,10 @@ export async function POST(req: NextRequest) {
     const { error: saveError } = await supabase
       .from('agency_tasks')
       .update(result)
-      .eq('id', task.id);
+      .eq('id', task.id)
+      // Skip the save when this run took so long that the task was given to another worker.
+      .eq('status', 'running')
+      .eq('started_at', task.started_at);
     if (saveError) throw saveError;
 
     // Always continue, so that one failed task does not stop the others.
@@ -89,7 +93,7 @@ async function runTask(task: Task) {
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const ask = async (contents: string) => {
       const res = await ai.models.generateContent({
-        model: MODEL,
+        model: AGENT_MODEL,
         contents,
         config: { responseMimeType: 'application/json' },
       });

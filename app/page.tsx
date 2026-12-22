@@ -31,7 +31,13 @@ export default function AgentcyHome() {
         body: JSON.stringify({ projectId, message: userMsg }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) {
+        setMessages((prev) => [
+          ...prev,
+          { role: 'sales_agent', content: data.error, paymentUrl: null },
+        ]);
+        return;
+      }
       if (data.projectId) setProjectId(data.projectId);
 
       setMessages((prev) => [

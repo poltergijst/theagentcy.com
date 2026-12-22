@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
 import { GoogleGenAI } from '@google/genai';
+import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
+import { MAX_MESSAGE_LENGTH, allowChatMessage } from '@/lib/chat-limits';
 import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
 import { getSupabase } from '@/lib/supabase';
 
@@ -30,12 +32,23 @@ async function handleChat(req: NextRequest) {
   if (typeof message !== 'string' || !message.trim()) {
     return NextResponse.json({ error: 'message is required' }, { status: 400 });
   }
+  if (message.length > MAX_MESSAGE_LENGTH) {
+    return NextResponse.json(
+      { error: `Please keep a message under ${MAX_MESSAGE_LENGTH} characters.` },
+      { status: 400 }
+    );
+  }
 
   const supabase = getSupabase();
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
   // 1. Load the project this browser has access to, or start a new one
   let project: { id: string; status: string; access_token: string };
+  const tooMany = () =>
+    NextResponse.json(
+      { error: 'You have reached the message limit. Please try again later.' },
+      { status: 429 }
+    );
   if (projectId) {
     const existing = await authorizeProject(req, projectId);
     if (!existing) {
@@ -48,8 +61,10 @@ async function handleChat(req: NextRequest) {
         { status: 409 }
       );
     }
+    if (!(await allowChatMessage(req, existing.id))) return tooMany();
     project = existing;
   } else {
+    if (!(await allowChatMessage(req))) return tooMany();
     const { data: newProj, error: projectError } = await supabase
       .from('projects')
       .insert({ client_email: clientEmail || null, status: 'discovery' })
@@ -81,7 +96,7 @@ async function handleChat(req: NextRequest) {
 
   // 4. Run Sales Agent
   const response = await ai.models.generateContent({
-    model: 'gemini-2.5-pro',
+    model: AGENT_MODEL,
     contents: `${AGENT_PROMPTS.SALES_EXECUTIVE}\n\nCONVERSATION:\n${formattedHistory}`,
   });
 

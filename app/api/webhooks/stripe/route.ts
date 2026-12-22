@@ -1,6 +1,7 @@
 import { GoogleGenAI } from "@google/genai";
 import Stripe from "stripe";
 import { NextResponse, after } from "next/server";
+import { AGENT_MODEL } from "@/lib/agents/model";
 import { AGENT_PROMPTS } from "@/lib/agents/prompts";
 import { triggerWorker } from "@/lib/project-access";
 import { getSupabase } from "@/lib/supabase";
@@ -143,7 +144,7 @@ export async function POST(request: Request) {
   try {
     const ai = new GoogleGenAI({ apiKey: geminiApiKey });
     const poResponse = await ai.models.generateContent({
-      model: "gemini-2.5-pro",
+      model: AGENT_MODEL,
       contents: `${AGENT_PROMPTS.PRODUCT_OWNER}\n\nAPPROVED SCOPE:\n${JSON.stringify(
         project.scope_json
       )}`,
