@@ -168,3 +168,14 @@ alter table projects drop constraint if exists projects_status_check;
 alter table projects add constraint projects_status_check check (status in (
   'discovery', 'quoted', 'awaiting_payment', 'in_progress', 'qa_review', 'client_review', 'accepted', 'completed', 'ended'
 ));
+
+-- Links that open a job on another device. Only a hash of each link is stored.
+create table if not exists access_links (
+  token_hash text primary key,
+  project_id uuid not null references projects(id) on delete cascade,
+  expires_at timestamp with time zone not null,
+  used_at timestamp with time zone
+);
+alter table access_links enable row level security;
+grant all on access_links to service_role;
+create index if not exists projects_client_email on projects (client_email);

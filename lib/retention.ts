@@ -22,7 +22,7 @@ const proofEnds = (from: string) =>
  */
 export async function runRetention(remove: boolean, now = new Date()) {
   const supabase = getSupabase();
-  const counts = { unpaidProjects: 0, paidProjects: 0, acceptances: 0, payments: 0, chatCounts: 0, failed: 0 };
+  const counts = { unpaidProjects: 0, paidProjects: 0, acceptances: 0, payments: 0, chatCounts: 0, accessLinks: 0, failed: 0 };
 
   // One project that fails must not stop the others. It stays, and the next run tries again.
   const attempt = async (id: string, key: 'unpaidProjects' | 'paidProjects', work: () => Promise<boolean>) => {
@@ -76,6 +76,9 @@ export async function runRetention(remove: boolean, now = new Date()) {
   counts.payments = await removeOld('payment_events', 'created_at', proofYear);
   const countsBefore = new Date(now.getTime() - RETENTION.countDays * DAY_MS).toISOString();
   counts.chatCounts = await removeOld('usage_counters', 'window_start', countsBefore);
+
+  const linksBefore = new Date(now.getTime() - RETENTION.linkDays * DAY_MS).toISOString();
+  counts.accessLinks = await removeOld('access_links', 'expires_at', linksBefore);
 
   const { error } = await supabase.from('retention_runs').insert({ deleted: remove, counts });
   if (error) throw error;

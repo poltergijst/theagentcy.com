@@ -9,4 +9,6 @@ export const RETENTION = {
   proofYears: 7,
   /** Chat counts, with a hashed IP address. */
   countDays: 2,
+  /** Links that open a job on another device, counted from when they stop working. */
+  linkDays: 1,
 };

@@ -33,12 +33,18 @@ export type Sheet = {
 };
 
 /** Who buys. Asked besides the tick box, because a tick alone doesn't show that it is a business. */
-export type Buyer = { name: string; address: string; number: string };
+export type Buyer = { name: string; address: string; number: string; email: string };
 
 export function readBuyer(value: unknown): Buyer | null {
   const input = (value ?? {}) as Record<string, unknown>;
-  const buyer = { name: text(input.name), address: text(input.address), number: text(input.number) };
+  const buyer = { name: text(input.name), address: text(input.address), number: text(input.number), email: readEmail(input.email) };
   return Object.values(buyer).every((v) => v && v.length <= 300) ? buyer : null;
+}
+
+/** In lower case, so that a link can be asked for with any spelling. Empty when it isn't an address. */
+export function readEmail(value: unknown): string {
+  const email = text(value).toLowerCase();
+  return email.length <= 254 && /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(email) ? email : '';
 }
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');

@@ -16,14 +16,14 @@ const PROJECT_PER_DAY = 60;
 const NEW_CHATS_PER_DAY = 400;
 const OPEN_CHATS_PER_DAY = 800;
 
+// Stored as a keyed hash, so that the database holds no IP or email addresses.
+const hashed = (value: string) =>
+  createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').update(value).digest('hex');
+
 function visitorKey(req: NextRequest) {
   // Vercel sets this header itself, so a visitor cannot forge it there.
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
-  // Stored as a keyed hash, so that the database holds no IP addresses.
-  const hash = createHmac('sha256', process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')
-    .update(ip)
-    .digest('hex');
-  return `visitor:${hash}`;
+  return `visitor:${hashed(ip)}`;
 }
 
 // Judging a change request costs one Gemini call. It has its own count, so that a busy chat never blocks a paid job.
@@ -37,6 +37,17 @@ export const changesBlockedUntil = (projectId: string) =>
 /** Counts an acceptance, because each one stores a row and opens a payment page. */
 export const acceptBlockedUntil = (projectId: string) =>
   blockedUntil([[`accept:${projectId}`, ACCEPTS_PER_DAY, DAY]]);
+
+const LINK_TRIES_PER_HOUR = 20;
+const LINKS_PER_ADDRESS_PER_DAY = 5;
+
+/** Counts a request for an access link, or the use of one. */
+export const linksBlockedUntil = (req: NextRequest) =>
+  blockedUntil([[`${visitorKey(req)}:links`, LINK_TRIES_PER_HOUR, HOUR]]);
+
+/** Counts the links sent to one address, so that nobody can flood a mailbox through us. */
+export const addressBlocked = async (email: string) =>
+  Boolean(await blockedUntil([[`address:${hashed(email)}`, LINKS_PER_ADDRESS_PER_DAY, DAY]]));
 
 /**
  * Counts this message. Returns when to try again if a limit is reached, otherwise null.

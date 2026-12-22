@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { AccessForm } from "@/components/access-form";
 import { Answer } from "@/components/portal/answer";
 import { when } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
@@ -32,6 +33,11 @@ export default function ClientPortal({ params }: PortalProps) {
   );
 }
 
+const close = (view: PortalView) =>
+  view.emailed
+    ? "You can close this page. We'll email you when the preview is ready."
+    : "You can close this page and come back to it in this browser.";
+
 function headline(view: PortalView, backFromStripe: boolean): [string, string] {
   switch (view.stage) {
     case "unpaid":
@@ -54,11 +60,11 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
           ]
         : ["Your deposit isn't paid yet", "Work starts as soon as your deposit is in. Read your job sheet and accept it to pay."];
     case "planning":
-      return ["Your deposit is in, and work has started", "You can close this page and come back to it in this browser."];
+      return ["Your deposit is in, and work has started", close(view)];
     case "working":
       return [
         "Your page is being built",
-        "You can read the plan and the text below as soon as they're done. You can close this page and come back to it in this browser.",
+        `You can read the plan and the text below as soon as they're done. ${close(view)}`,
       ];
     case "late":
       return [
@@ -109,6 +115,7 @@ function Job({ params }: PortalProps) {
   const [view, setView] = useState<PortalView | null>(null);
   const [loadedAt, setLoadedAt] = useState("");
   const [problem, setProblem] = useState<"none" | "offline" | "no-access">("none");
+  const [byEmail, setByEmail] = useState(false);
 
   const latest = useRef(0);
 
@@ -119,8 +126,10 @@ function Job({ params }: PortalProps) {
     let loaded: PortalView | null = null;
     try {
       const response = await fetch(`/api/portal/${projectId}`);
-      if (response.status === 404) next = "no-access";
-      else if (!response.ok) next = "offline";
+      if (response.status === 404) {
+        next = "no-access";
+        setByEmail((await response.json()).byEmail === true);
+      } else if (!response.ok) next = "offline";
       else loaded = await response.json();
     } catch {
       next = "offline";
@@ -153,12 +162,15 @@ function Job({ params }: PortalProps) {
       <div className="max-w-[620px]">
         <h1 className={H1}>We can&apos;t open this job here</h1>
         <p className="mt-4 text-lg">
-          A job opens only in the browser you started it in. Open this page there, or{" "}
+          {byEmail
+            ? "This browser has no access to the job yet. We can email you a link, or you can"
+            : "A job opens only in the browser you started it in. Open this page there, or"}{" "}
           <Link href="/" className="font-semibold underline">
             start a new job
           </Link>
           .
         </p>
+        {byEmail && <AccessForm />}
       </div>
     );
   }

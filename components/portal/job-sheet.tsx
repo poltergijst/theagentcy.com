@@ -34,7 +34,7 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
 
 function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "unpaid") return { label: "First preview", value: "After your deposit" };
-  if (view.stage === "ended") return { label: "Job", value: "Ended" };
+  if (view.stage === "ended") return { label: "Status", value: "Ended" };
   if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
   if (view.stage === "changes") return { label: "New preview", value: "Being made" };

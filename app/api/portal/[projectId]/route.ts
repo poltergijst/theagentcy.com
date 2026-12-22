@@ -1,4 +1,5 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
+import { emailConfigured } from '@/lib/email';
 import { toPortalView } from '@/lib/portal-view';
 import { authorizeProject, grantProjectAccess, triggerWorker } from '@/lib/project-access';
 import { OPEN_STATUSES } from '@/lib/quote';
@@ -13,7 +14,7 @@ export async function GET(
   try {
     const project = await authorizeProject(req, projectId);
     if (!project) {
-      return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
+      return NextResponse.json({ error: 'Project not found.', byEmail: emailConfigured() }, { status: 404 });
     }
 
     const supabase = getSupabase();

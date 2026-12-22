@@ -90,7 +90,7 @@ export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
 function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId: string; projectId: string }) {
   const [agreed, setAgreed] = useState(false);
   const [buyerConfirmed, setBuyerConfirmed] = useState(false);
-  const [buyer, setBuyer] = useState<Buyer>({ name: "", address: "", number: "" });
+  const [buyer, setBuyer] = useState<Buyer>({ name: "", address: "", number: "", email: "" });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const half = money(sheet.priceCents / 2, sheet.currency);
@@ -103,7 +103,7 @@ function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId
       return;
     }
     if (Object.values(buyer).some((value) => !value.trim())) {
-      setProblem("Fill in your business name, address and VAT or registration number.");
+      setProblem("Fill in your business name, address, VAT or registration number and email address.");
       return;
     }
     setBusy(true);
@@ -131,6 +131,7 @@ function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId
     <label className="flex flex-col gap-1">
       <span className="font-semibold">{label}</span>
       <input
+        type={key === "email" ? "email" : "text"}
         value={buyer[key]}
         onChange={(e) => setBuyer({ ...buyer, [key]: e.target.value })}
         autoComplete={autoComplete}
@@ -177,6 +178,7 @@ function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId
         {field("name", "Business name", "organization")}
         {field("address", "Business address", "street-address")}
         {field("number", "VAT or registration number", "off")}
+        {field("email", "Email address", "email")}
       </div>
       <div className="mt-3.5 mb-2.5">
         {box(

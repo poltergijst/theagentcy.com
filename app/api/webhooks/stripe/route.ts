@@ -1,8 +1,11 @@
 import Stripe from "stripe";
 import { NextResponse, after } from "next/server";
+import { alertOwner } from "@/lib/email";
 import { endProject } from "@/lib/end-project";
+import { notifyClient } from "@/lib/notify";
 import { CURRENCY, depositCents } from "@/lib/offer";
 import { triggerWorker } from "@/lib/project-access";
+import { readEmail } from "@/lib/quote";
 import { getSupabase } from "@/lib/supabase";
 
 // The second event arrives when a delayed payment method, such as a bank transfer, succeeds.
@@ -166,8 +169,13 @@ async function handlePayment(eventId: string, session: Stripe.Checkout.Session) 
   if (outcomeError) throw outcomeError;
 
   if (outcome === "mismatch") {
-    console.error(
-      `OWNER ACTION: payment ${session.id} does not match the current quote of project ${projectId}. No work was started. Check it in Stripe and refund it.`
+    after(() =>
+      alertOwner(
+        `mismatch/${session.id}`,
+        "A payment does not match its job sheet",
+        `Payment ${session.id} does not match the current quote. No work was started. Check it in Stripe and refund it.`,
+        projectId ?? undefined
+      )
     );
   }
   return outcome;
@@ -199,9 +207,15 @@ async function startPaidProject(
   }
 
   // Only one delivery can win this update, also when Stripe sends the event twice at once.
+  const paidWith = readEmail(session.customer_details?.email);
   const { data: started, error: startError } = await supabase
     .from("projects")
-    .update({ status: "in_progress", updated_at: new Date().toISOString() })
+    .update({
+      status: "in_progress",
+      updated_at: new Date().toISOString(),
+      // The client can correct a typing mistake on Stripe's page.
+      ...(paidWith ? { client_email: paidWith } : {}),
+    })
     .eq("id", projectId)
     .eq("status", "awaiting_payment")
     .eq("stripe_session_id", session.id)
@@ -217,6 +231,7 @@ async function startPaidProject(
     });
     // The payment counts, so a missing message must not stop the work.
     if (messageError) console.error("Unable to post the deposit message.", messageError);
+    after(() => notifyClient(project.id, "deposit"));
   } else if (project.status === "awaiting_payment") {
     // Another delivery started it, or a new quote replaced this one just now.
     const { data: now, error: nowError } = await supabase

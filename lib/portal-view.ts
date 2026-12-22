@@ -1,4 +1,5 @@
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
+import { emailConfigured } from '@/lib/email';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
 
 export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done' | 'ended';
@@ -30,6 +31,8 @@ export type PortalView = {
   steps: PortalStep[];
   updates: { id: string; at: string; text: string }[];
   contactEmail: string | null;
+  /** Whether the client gets an email when something changes. */
+  emailed: boolean;
 };
 
 type Json = Record<string, unknown>;
@@ -44,6 +47,7 @@ export type PortalRows = {
     change_rounds: number;
     review_started_at: string | null;
     stripe_session_id: string | null;
+    client_email: string | null;
   };
   tasks: {
     id: string;
@@ -130,11 +134,13 @@ function toOpenRequest(requests: PortalRows['requests'], rounds: number, since: 
 function toSteps(tasks: PortalRows['tasks'], stage: Stage): PortalStep[] {
   // Retries stay internal, so the first unfinished step is simply the one we are on.
   const current = tasks.findIndex((t) => t.status !== 'completed');
-  return tasks.map((task, i) => {
+  // Nothing follows after the end, so only what was finished is still worth showing.
+  const shown = stage === 'ended' ? tasks.filter((t) => t.status === 'completed') : tasks;
+  return shown.map((task, i) => {
     const step = task.input_artifact?.step;
     const words = isSiteStep(step) ? STEP_WORDS[step] : { title: task.title, who: '' };
     const done = task.status === 'completed';
-    const mark: Mark = done ? 'done' : i !== current ? 'wait' : ['stopped', 'ended'].includes(stage) ? 'stop' : 'now';
+    const mark: Mark = done ? 'done' : i !== current ? 'wait' : stage === 'stopped' ? 'stop' : 'now';
     return { id: task.id, ...words, mark, text: done && isSiteStep(step) ? readable(step, task.output_artifact) : '' };
   });
 }
@@ -171,5 +177,6 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
     contactEmail: PROMISES.contactEmail,
+    emailed: Boolean(project.client_email) && emailConfigured(),
   };
 }

@@ -1,6 +1,8 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { askForJson } from '@/lib/agents/ask';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
+import { alertOwner } from '@/lib/email';
+import { notifyClient } from '@/lib/notify';
 import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { isSiteStep, reopenBuild, runSiteStep } from '@/lib/site/steps';
@@ -226,4 +228,13 @@ async function finishProject(projectId: string, blocked = false) {
         : 'The first preview is ready.',
   });
   if (messageError) throw messageError;
+
+  if (failed) {
+    await alertOwner(
+      `stopped/${projectId}/${moved[0].change_rounds}`,
+      'A page needs a manual check',
+      'The agents could not finish this page. The client sees that it needs a manual check.',
+      projectId
+    );
+  } else await notifyClient(projectId, 'preview');
 }

@@ -1,3 +1,5 @@
+import { emailClient } from '@/lib/email';
+import { portalUrl } from '@/lib/notify';
 import { getSupabase } from '@/lib/supabase';
 
 /**
@@ -8,7 +10,7 @@ export async function endProject(projectId: string, message: string): Promise<bo
   const supabase = getSupabase();
   const { data: found, error } = await supabase
     .from('projects')
-    .select('status, ended_at')
+    .select('status, ended_at, client_email')
     .eq('id', projectId)
     .limit(1);
   if (error) throw error;
@@ -36,5 +38,14 @@ export async function endProject(projectId: string, message: string): Promise<bo
     .insert({ project_id: projectId, sender_role: 'pm_agent', content: message });
   // The end counts, so a missing update must not undo it.
   if (messageError) console.error('Unable to post that the job ended.', messageError);
+
+  if (project.client_email) {
+    await emailClient(project.client_email, {
+      key: `ended/${projectId}`,
+      subject: 'Your job has ended',
+      projectId,
+      text: `${message}\n\nYour job page:\n${portalUrl(projectId)}`,
+    });
+  }
   return true;
 }

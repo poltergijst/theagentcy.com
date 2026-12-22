@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     const buyer = readBuyer(buyerInput);
-    if (!buyer) return refuse(400, 'Fill in your business name, address and VAT or registration number.');
+    if (!buyer) return refuse(400, 'Fill in your business name, address, VAT or registration number and a valid email address.');
 
     const sheet = toSheet(project.scope_json, project.status, project.quoted_amount_cents);
     if (!sheet.quoteId || sheet.quoteId !== quoteId) return changed();
@@ -66,6 +66,7 @@ export async function POST(req: NextRequest) {
 
     const session = await stripe.checkout.sessions.create({
       mode: 'payment',
+      customer_email: buyer.email,
       line_items: [
         {
           price_data: {
@@ -84,7 +85,7 @@ export async function POST(req: NextRequest) {
     // Saves only when the sheet and the payment link are still the ones we read above.
     const update = supabase
       .from('projects')
-      .update({ stripe_session_id: session.id, status: 'awaiting_payment', updated_at: new Date().toISOString() })
+      .update({ stripe_session_id: session.id, status: 'awaiting_payment', client_email: buyer.email, updated_at: new Date().toISOString() })
       .eq('id', project.id)
       .eq('status', project.status)
       .eq('scope_json->>quote_id', sheet.quoteId);
