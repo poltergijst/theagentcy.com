@@ -55,6 +55,7 @@ export async function GET(
     const running = tasks.data.filter((t) => t.status === 'running');
     if (
       project.status === 'in_progress' &&
+      !project.on_hold &&
       (tasks.data.length
         ? running.every((t) => isStuck(t.started_at))
         : isStuck(project.planning_started_at))

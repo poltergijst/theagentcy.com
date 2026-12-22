@@ -8,6 +8,7 @@ import { Answer } from "@/components/portal/answer";
 import { when } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
+import { Refund } from "@/components/portal/refund";
 import { Steps } from "@/components/portal/steps";
 import type { PortalView } from "@/lib/portal-view";
 
@@ -104,6 +105,16 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
       ];
     case "done":
       return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
+    case "held":
+      return [
+        "Your job is on hold",
+        "We've stopped the work for now, and you don't need to do anything here. What happens next will appear on this page.",
+      ];
+    case "refund":
+      return [
+        "You asked for a refund",
+        "We've stopped the work. A person has to approve the refund, and this page shows when that's done.",
+      ];
     case "ended":
       return ["This job has ended", "We've stopped all work on it, and you don't need to do anything."];
   }
@@ -184,7 +195,7 @@ function Job({ params }: PortalProps) {
   }
 
   const [title, body] = headline(view, backFromStripe);
-  const attention = ["stopped", "review", "paused"].includes(view.stage) || view.payment === "mismatch";
+  const attention = ["stopped", "review", "paused", "held"].includes(view.stage) || view.payment === "mismatch";
 
   return (
     <>
@@ -210,6 +221,7 @@ function Job({ params }: PortalProps) {
             {(view.stage === "review" || view.stage === "paused") && (
               <Answer key={view.version} projectId={projectId} view={view} onChanged={refresh} />
             )}
+            {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={refresh} />}
             {attention && view.contactEmail && (
               <p className="mt-3">
                 Questions? Write to{" "}

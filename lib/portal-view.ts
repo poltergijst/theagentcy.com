@@ -1,8 +1,9 @@
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
 import { emailConfigured } from '@/lib/email';
+import { addWorkingDays } from '@/lib/working-days';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
 
-export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done' | 'ended';
+export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done' | 'ended' | 'held' | 'refund';
 export type Mark = 'done' | 'now' | 'stop' | 'wait';
 
 export type PortalStep = { id: string; title: string; who: string; mark: Mark; text: string };
@@ -28,6 +29,8 @@ export type PortalView = {
   /** A request with changes that don't fit the job sheet. It waits for the client's choice. */
   openRequest: { id: string; request: string; doable: string[]; outside: { text: string; reason: string }[] } | null;
   acceptedAt: string | null;
+  /** The first preview took too long, so the client may ask for the deposit back. */
+  canAskRefund: boolean;
   steps: PortalStep[];
   updates: { id: string; at: string; text: string }[];
   contactEmail: string | null;
@@ -48,6 +51,9 @@ export type PortalRows = {
     review_started_at: string | null;
     stripe_session_id: string | null;
     client_email: string | null;
+    on_hold: boolean;
+    work_started_at: string | null;
+    refund_requested_at: string | null;
   };
   tasks: {
     id: string;
@@ -89,7 +95,27 @@ function readable(step: SiteStep, output: Json | null): string {
     .join('\n\n');
 }
 
+/** Only while the client has never had a preview. */
+export function canAskRefund(
+  project: Pick<PortalRows['project'], 'status' | 'work_started_at' | 'review_started_at' | 'refund_requested_at' | 'on_hold'>,
+  now = Date.now()
+) {
+  const days = PROMISES.refundAfterWorkingDays;
+  return (
+    days !== null &&
+    ['in_progress', 'qa_review'].includes(project.status) &&
+    !project.on_hold &&
+    !project.review_started_at &&
+    !project.refund_requested_at &&
+    project.work_started_at !== null &&
+    now > addWorkingDays(project.work_started_at, days).getTime()
+  );
+}
+
 function stageOf(project: PortalRows['project'], planned: boolean, dueAt: string | null, now: number): Stage {
+  const over = ['discovery', 'quoted', 'awaiting_payment', 'completed', 'ended'].includes(project.status);
+  if (project.on_hold && !over) return 'held';
+  if (project.refund_requested_at && !over) return 'refund';
   switch (project.status) {
     case 'qa_review':
       return 'stopped';
@@ -140,7 +166,7 @@ function toSteps(tasks: PortalRows['tasks'], stage: Stage): PortalStep[] {
     const step = task.input_artifact?.step;
     const words = isSiteStep(step) ? STEP_WORDS[step] : { title: task.title, who: '' };
     const done = task.status === 'completed';
-    const mark: Mark = done ? 'done' : i !== current ? 'wait' : stage === 'stopped' ? 'stop' : 'now';
+    const mark: Mark = done ? 'done' : i !== current ? 'wait' : ['stopped', 'held', 'refund'].includes(stage) ? 'stop' : 'now';
     return { id: task.id, ...words, mark, text: done && isSiteStep(step) ? readable(step, task.output_artifact) : '' };
   });
 }
@@ -174,6 +200,7 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     roundsLeft: Math.max(0, PROMISES.changeRounds - project.change_rounds),
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,
     acceptedAt,
+    canAskRefund: canAskRefund(project, now),
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
     contactEmail: PROMISES.contactEmail,

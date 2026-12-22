@@ -6,6 +6,7 @@ import { notifyClient } from '@/lib/notify';
 import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { isSiteStep, reopenBuild, runSiteStep } from '@/lib/site/steps';
+import { loadTasks, stopReason } from '@/lib/stopped-project';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
     if (!project) {
       return NextResponse.json({ error: 'Project not found.' }, { status: 404 });
     }
-    if (project.status !== 'in_progress') {
+    if (project.status !== 'in_progress' || project.on_hold) {
       return NextResponse.json({ status: 'idle', message: 'This project has no work in progress.' });
     }
 
@@ -233,7 +234,7 @@ async function finishProject(projectId: string, blocked = false) {
     await alertOwner(
       `stopped/${projectId}/${moved[0].change_rounds}`,
       'A page needs a manual check',
-      'The agents could not finish this page. The client sees that it needs a manual check.',
+      `The agents could not finish this page. The client sees that it needs a manual check.\n\n${stopReason(await loadTasks(projectId))}`,
       projectId
     );
   } else await notifyClient(projectId, 'preview');

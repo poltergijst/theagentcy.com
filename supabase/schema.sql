@@ -222,3 +222,8 @@ create table if not exists access_links (
 alter table access_links enable row level security;
 grant all on access_links to service_role;
 create index if not exists projects_client_email on projects (client_email);
+
+-- When the paid work started, whether the owner knows that it is late, and whether the client wants the deposit back.
+alter table projects add column if not exists work_started_at timestamp with time zone;
+alter table projects add column if not exists late_alerted_at timestamp with time zone;
+alter table projects add column if not exists refund_requested_at timestamp with time zone;

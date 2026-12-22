@@ -153,7 +153,7 @@ async function handleChat(req: NextRequest) {
     const { data, error } = await supabase
       .from('projects')
       .insert({ status: 'discovery' })
-      .select('id, status, scope_json, access_token, stripe_session_id, quoted_amount_cents, planning_started_at, preview_url, updated_at, change_rounds, review_started_at, client_email')
+      .select('id, status, scope_json, access_token, stripe_session_id, quoted_amount_cents, planning_started_at, preview_url, updated_at, change_rounds, review_started_at, client_email, on_hold, work_started_at, refund_requested_at')
       .single();
     if (error) throw error;
     project = data;

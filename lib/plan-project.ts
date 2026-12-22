@@ -1,5 +1,6 @@
 import { askForJson } from '@/lib/agents/ask';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
+import { alertOwner } from '@/lib/email';
 import { SITE_STEPS } from '@/lib/site/steps';
 import { isStuck } from '@/lib/stuck-tasks';
 import { getSupabase } from '@/lib/supabase';
@@ -55,13 +56,18 @@ export async function planProject(projectId: string): Promise<boolean> {
       .select('id');
     if (moveError) throw moveError;
     if (moved.length) {
-      console.error(`OWNER ACTION: project ${projectId} is paid, but planning failed ${MAX_ATTEMPTS} times.`);
       const { error: messageError } = await supabase.from('messages').insert({
         project_id: projectId,
         sender_role: 'pm_agent',
         content: "We couldn't plan your page automatically. It needs a manual check before work can start.",
       });
       if (messageError) throw messageError;
+      await alertOwner(
+        `stopped/${projectId}/plan`,
+        'A page needs a manual check',
+        `The client paid, but planning the page failed ${MAX_ATTEMPTS} times.`,
+        projectId
+      );
     }
     return false;
   }

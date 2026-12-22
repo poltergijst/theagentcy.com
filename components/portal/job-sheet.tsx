@@ -5,6 +5,7 @@ import type { Mark as MarkName, PortalView } from "@/lib/portal-view";
 function route(view: PortalView): { name: string; mark: MarkName; at: string }[] {
   const { stage, paidAt, previewAt, acceptedAt } = view;
   const paid = stage !== "unpaid";
+  const stopped = ["stopped", "held", "refund"].includes(stage);
   const done = stage === "done";
   const accepted = stage === "accepted" || done;
   const ready = accepted || stage === "review" || stage === "paused";
@@ -19,8 +20,8 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
     { name: "Deposit paid", mark: paid ? "done" : "now", at: paid ? (paidAt ? when(paidAt) : "") : "Not yet" },
     {
       name: view.version > 1 ? "New preview" : "First preview",
-      mark: ready ? "done" : stage === "stopped" ? "stop" : paid ? "now" : "wait",
-      at: ready ? (previewAt ? when(previewAt) : "") : stage === "stopped" ? "On hold" : paid ? "Now" : "",
+      mark: ready ? "done" : stopped ? "stop" : paid ? "now" : "wait",
+      at: ready ? (previewAt ? when(previewAt) : "") : stopped ? "On hold" : paid ? "Now" : "",
     },
     {
       name: "Page accepted",
@@ -35,6 +36,8 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
 function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "unpaid") return { label: "First preview", value: "After your deposit" };
   if (view.stage === "ended") return { label: "Status", value: "Ended" };
+  if (view.stage === "held") return { label: "Status", value: "On hold" };
+  if (view.stage === "refund") return { label: "Status", value: "Stopped" };
   if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
   if (view.stage === "changes") return { label: "New preview", value: "Being made" };

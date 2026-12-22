@@ -156,7 +156,12 @@ async function checkBuiltSite(projectId: string): Promise<StepResult> {
     return { passed: false, rebuild: true, feedback: problems.join('\n'), output: { result } };
   }
 
-  // Only a site that passed gets a preview address in the portal.
+  await keepVersion(projectId, url, { source, site });
+  return { passed: true, feedback: 'The site passes every check.', output: { result } };
+}
+
+/** Shows this version in the portal. Only for a site that passed, or that the owner approved. */
+async function keepVersion(projectId: string, url: string, files: { source: SiteFile[]; site: SiteFile[] }) {
   const { data: project, error } = await getSupabase()
     .from('projects')
     .update({ preview_url: url, updated_at: new Date().toISOString() })
@@ -169,11 +174,16 @@ async function checkBuiltSite(projectId: string): Promise<StepResult> {
   const { error: versionError } = await getSupabase()
     .from('site_versions')
     .upsert(
-      { project_id: projectId, version: project.change_rounds + 1, files: { source, site }, preview_url: url },
+      { project_id: projectId, version: project.change_rounds + 1, files, preview_url: url },
       { onConflict: 'project_id,version' }
     );
   if (versionError) throw versionError;
-  return { passed: true, feedback: 'The site passes every check.', output: { result } };
+}
+
+/** Keeps the built site that didn't pass every check, because the owner looked at it and approved it. */
+export async function approveSite(projectId: string, url: string) {
+  const source = await loadSiteFiles(projectId);
+  await keepVersion(projectId, url, { source, site: renderSite(source, { preview: true }) });
 }
 
 /** The changes the client asked for, round by round. */

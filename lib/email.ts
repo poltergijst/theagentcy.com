@@ -55,7 +55,9 @@ async function send(to: string, { subject, text, key, projectId }: Email): Promi
 export async function alertOwner(key: string, subject: string, text: string, projectId?: string) {
   console.error(`OWNER ACTION: ${subject}${projectId ? ` (project ${projectId})` : ''}`);
   const to = process.env.OWNER_EMAIL;
-  if (to) await send(to, { key: `owner-${key}`, subject, text: projectId ? `${text}\n\nProject: ${projectId}` : text, projectId });
+  if (!to) return false;
+  const link = projectId && new URL(`/owner?project=${projectId}`, process.env.NEXT_PUBLIC_SITE_URL).href;
+  return send(to, { key: `owner-${key}`, subject, text: link ? `${text}\n\nOpen this job:\n${link}` : text, projectId });
 }
 
 const FOOTER = PROMISES.contactEmail

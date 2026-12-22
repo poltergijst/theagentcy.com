@@ -31,7 +31,13 @@ export async function endProject(projectId: string, message: string): Promise<bo
     .is('ended_at', null)
     .select('id');
   if (endError) throw endError;
-  if (!ended.length) throw new Error(`Project ${projectId} changed while it was being ended. Try again.`);
+  if (!ended.length) {
+    // The refund itself and Stripe's report of it can arrive at the same moment.
+    const { data: now, error: nowError } = await supabase.from('projects').select('ended_at').eq('id', projectId).limit(1);
+    if (nowError) throw nowError;
+    if (now[0]?.ended_at) return false;
+    throw new Error(`Project ${projectId} changed while it was being ended. Try again.`);
+  }
 
   const { error: messageError } = await supabase
     .from('messages')

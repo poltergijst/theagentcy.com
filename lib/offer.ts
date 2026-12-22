@@ -6,6 +6,8 @@ export const PROMISES = {
   pauseAfterDays: 14,
   /** Hours between the deposit and the first preview. An aim, not a guarantee. */
   previewHours: 48,
+  /** Working days without a first preview after which a client can ask for a full refund. A lawyer still has to confirm it. Null removes the choice. */
+  refundAfterWorkingDays: 5 as number | null,
   /** Where clients can reach a person. Nothing is shown while this is null. */
   contactEmail: null as string | null,
   /** The client must confirm this before paying. Null removes the question. */

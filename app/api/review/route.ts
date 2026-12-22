@@ -1,7 +1,9 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
 import { askForJson } from '@/lib/agents/ask';
 import { MAX_MESSAGE_LENGTH, changesBlockedUntil } from '@/lib/chat-limits';
+import { alertOwner } from '@/lib/email';
 import { PROMISES } from '@/lib/offer';
+import { canAskRefund } from '@/lib/portal-view';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { restorePreview } from '@/lib/site/restore';
@@ -23,6 +25,8 @@ export async function POST(req: NextRequest) {
     const project = await authorizeProject(req, body.projectId);
     if (!project) return refuse(404, 'Project not found.');
 
+    if (project.on_hold) return refuse(409, 'Your job is on hold, so nothing can change right now.');
+
     switch (body.action) {
       case 'accept':
         return await acceptSite(project, body.version);
@@ -32,6 +36,8 @@ export async function POST(req: NextRequest) {
         return await startOpenRequest(project, body.requestId);
       case 'preview':
         return await checkPreview(project);
+      case 'refund':
+        return await askForRefund(project);
       case 'resume':
         return await resume(project);
       default:
@@ -170,6 +176,32 @@ async function checkPreview(project: Project) {
   if (!shown || !project.preview_url) return moved();
   const restored = await restorePreview(project.id, project.change_rounds + 1, project.preview_url);
   return NextResponse.json({ status: restored ? 'restored' : 'ok' });
+}
+
+/** The first preview took too long. The work stops, and the owner pays the deposit back. */
+async function askForRefund(project: Project) {
+  if (project.refund_requested_at) return NextResponse.json({ status: 'asked' });
+  if (!canAskRefund(project)) return moved();
+  const now = new Date().toISOString();
+  const { data, error } = await getSupabase()
+    .from('projects')
+    .update({ status: 'qa_review', refund_requested_at: now, updated_at: now })
+    .eq('id', project.id)
+    .eq('status', project.status)
+    .eq('on_hold', false)
+    .is('refund_requested_at', null)
+    .select('id');
+  if (error) throw error;
+  if (!data.length) return moved();
+
+  await tell(project.id, 'You asked for a full refund. We stopped the work.');
+  await alertOwner(
+    `refund-asked/${project.id}`,
+    'A client asks for a full refund',
+    `There was no first preview within ${PROMISES.refundAfterWorkingDays} working days, so the client may have the whole deposit back. The work has stopped.`,
+    project.id
+  );
+  return NextResponse.json({ status: 'asked' });
 }
 
 async function resume(project: Project) {

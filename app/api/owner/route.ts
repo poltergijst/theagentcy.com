@@ -1,12 +1,34 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
+import { setHold } from '@/lib/hold';
+import { CURRENCY, depositCents } from '@/lib/offer';
 import { deleteJob, exportJob, findJobs, type DeleteResult } from '@/lib/person-data';
 import { OPEN_STATUSES } from '@/lib/quote';
+import { refundDeposit } from '@/lib/refunds';
 import { hasSecret } from '@/lib/server-secret';
+import { builtPage, deliverProject, loadTasks, retryProject, stopReason } from '@/lib/stopped-project';
 import { getSupabase } from '@/lib/supabase';
 
 export const maxDuration = 120;
 
+/** What the owner sees about one job. */
+export type OwnerView = {
+  title: string;
+  status: string;
+  onHold: boolean;
+  ended: boolean;
+  refundAsked: boolean;
+  reason: string;
+  pageUrl: string | null;
+  canRetry: boolean;
+  canDeliver: boolean;
+  canRefund: boolean;
+  depositCents: number;
+  currency: string;
+};
+
+const NOT_STOPPED = 'This only works for a stopped job that is not on hold and has no request for a refund.';
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const refuse = (status: number, error: string) => NextResponse.json({ error }, { status });
@@ -26,11 +48,13 @@ const REFUSED: Record<Exclude<DeleteResult, 'deleted'>, [number, string]> = {
  * What only the owner may do, with OWNER_SECRET as a bearer token. The body is JSON:
  * { action: 'find', text }                          jobs that mention an email address or name
  * { action: 'export' | 'delete', projectId }        one person's data. Check first who is asking.
- * { action: 'end' | 'hold' | 'release', projectId }
+ * { action: 'show' | 'end' | 'hold' | 'release' | 'deliver', projectId }
+ * { action: 'retry', projectId, note }              the agents try again, with this note
+ * { action: 'refund', projectId, amountCents }      pays the whole deposit back
  */
 export async function POST(req: NextRequest) {
   if (!hasSecret(req, 'OWNER_SECRET')) return refuse(404, 'Not found.');
-  const { action, projectId, text } = await req.json().catch(() => ({}));
+  const { action, projectId, text, note, amountCents } = await req.json().catch(() => ({}));
 
   try {
     if (action === 'find') {
@@ -50,16 +74,20 @@ export async function POST(req: NextRequest) {
       }
       case 'end':
         return await end(projectId);
+      case 'show':
+        return await show(projectId);
       case 'hold':
-      case 'release': {
-        const { data, error } = await getSupabase()
-          .from('projects')
-          .update({ on_hold: action === 'hold' })
-          .eq('id', projectId)
-          .select('id');
-        if (error) throw error;
-        return data.length ? answer({ status: action === 'hold' ? 'on_hold' : 'released' }) : refuse(...REFUSED.not_found);
-      }
+        return (await setHold(projectId, true, 'Your job is on hold for now.')) ? answer({ status: 'on_hold' }) : refuse(...REFUSED.not_found);
+      case 'release':
+        return (await setHold(projectId, false, 'Your job is no longer on hold.')) ? answer({ status: 'released' }) : refuse(...REFUSED.not_found);
+      case 'retry':
+        return (await retryProject(projectId, typeof note === 'string' ? note.trim().slice(0, 4000) : ''))
+          ? answer({ status: 'retrying' })
+          : refuse(409, NOT_STOPPED);
+      case 'deliver':
+        return (await deliverProject(projectId)) ? answer({ status: 'delivered' }) : refuse(409, `${NOT_STOPPED} There must also be a built page.`);
+      case 'refund':
+        return await refund(projectId, amountCents);
       default:
         return refuse(400, 'Unknown action.');
     }
@@ -67,6 +95,52 @@ export async function POST(req: NextRequest) {
     console.error('The owner action failed.', error);
     return refuse(500, 'That did not work. It is safe to try again.');
   }
+}
+
+async function load(projectId: string) {
+  const { data, error } = await getSupabase()
+    .from('projects')
+    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at')
+    .eq('id', projectId);
+  if (error) throw error;
+  return data[0] ?? null;
+}
+
+async function show(projectId: string) {
+  const project = await load(projectId);
+  if (!project) return refuse(...REFUSED.not_found);
+  const tasks = await loadTasks(projectId);
+  const stopped = project.status === 'qa_review';
+  const page = stopped ? builtPage(tasks) : null;
+  const paid = !OPEN_STATUSES.includes(project.status) && !project.ended_at;
+  const view: OwnerView = {
+    title: String(project.scope_json?.project_title || 'Landing page'),
+    status: project.status,
+    onHold: project.on_hold,
+    ended: Boolean(project.ended_at),
+    refundAsked: Boolean(project.refund_requested_at),
+    reason: stopped ? stopReason(tasks) : '',
+    pageUrl: page ?? project.preview_url,
+    canRetry: stopped && !project.on_hold && !project.refund_requested_at,
+    canDeliver: Boolean(page) && !project.on_hold && !project.refund_requested_at,
+    canRefund: paid && !project.on_hold,
+    depositCents: depositCents(project.quoted_amount_cents ?? 0),
+    currency: CURRENCY,
+  };
+  return answer(view);
+}
+
+async function refund(projectId: string, amountCents: unknown) {
+  const project = await load(projectId);
+  if (!project) return refuse(...REFUSED.not_found);
+  if (OPEN_STATUSES.includes(project.status) || project.ended_at || !project.stripe_session_id) {
+    return refuse(409, 'This job has no deposit to refund.');
+  }
+  // While a bank handles a dispute, a refund could pay the client twice.
+  if (project.on_hold) return refuse(409, 'This job is on hold. Release it first, and never refund a payment that is still disputed.');
+  if (amountCents !== depositCents(project.quoted_amount_cents ?? 0)) return refuse(400, 'Confirm the exact amount of the deposit.');
+  await refundDeposit(new Stripe(process.env.STRIPE_SECRET_KEY!), project.stripe_session_id, projectId);
+  return answer({ status: 'refunded' });
 }
 
 async function end(projectId: string) {
