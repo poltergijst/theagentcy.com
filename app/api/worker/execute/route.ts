@@ -1,9 +1,9 @@
 import { NextResponse, after, type NextRequest } from 'next/server';
-import { GoogleGenAI } from '@google/genai';
-import { AGENT_MODEL } from '@/lib/agents/model';
+import { askForJson } from '@/lib/agents/ask';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
 import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
+import { isSiteStep, runSiteStep } from '@/lib/site/steps';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
@@ -41,25 +41,29 @@ export async function POST(req: NextRequest) {
 
     await releaseStuckTasks(project.id);
 
-    const { data: pending, error: pendingError } = await supabase
+    const { data: open, error: openError } = await supabase
       .from('agency_tasks')
       .select('*')
       .eq('project_id', project.id)
-      .eq('status', 'pending')
-      .order('created_at', { ascending: true })
-      .limit(1);
-    if (pendingError) throw pendingError;
+      .neq('status', 'completed')
+      .order('position', { ascending: true })
+      .order('created_at', { ascending: true });
+    if (openError) throw openError;
 
-    if (!pending.length) {
-      await finishProject(project.id);
-      return NextResponse.json({ status: 'idle', message: 'No pending tasks remaining.' });
+    // Site steps build on each other, so only the first open one may run.
+    const inOrder = open.some((t) => isSiteStep(t.input_artifact?.step));
+    const candidates = inOrder ? open.slice(0, 1) : open;
+    const next = candidates.find((t) => t.status === 'pending');
+    if (!next) {
+      await finishProject(project.id, inOrder && open[0].status === 'failed');
+      return NextResponse.json({ status: 'idle', message: 'No task can start now.' });
     }
 
     // Claim the task. The status filter means only one worker can win it.
     const { data: claimed, error: claimError } = await supabase
       .from('agency_tasks')
       .update({ status: 'running', started_at: new Date().toISOString() })
-      .eq('id', pending[0].id)
+      .eq('id', next.id)
       .eq('status', 'pending')
       .select();
     if (claimError) throw claimError;
@@ -68,7 +72,7 @@ export async function POST(req: NextRequest) {
     }
 
     const task = claimed[0];
-    const result = await runTask(task);
+    const result = await runTask(task, project.scope_json ?? {});
     const { error: saveError } = await supabase
       .from('agency_tasks')
       .update(result)
@@ -78,7 +82,7 @@ export async function POST(req: NextRequest) {
       .eq('started_at', task.started_at);
     if (saveError) throw saveError;
 
-    // Always continue, so that one failed task does not stop the others.
+    // Always continue: the next call starts the next task, or closes the project.
     after(() => triggerWorker(project));
 
     return NextResponse.json({ status: result.status, taskId: task.id, title: task.title });
@@ -90,6 +94,7 @@ export async function POST(req: NextRequest) {
 
 type Task = {
   id: string;
+  project_id: string;
   title: string;
   assigned_agent: string;
   retry_count: number;
@@ -97,26 +102,26 @@ type Task = {
 };
 
 /** Runs the specialist and the QA gate, and returns the update to save on the task. */
-async function runTask(task: Task) {
+async function runTask(task: Task, scope: Record<string, unknown>) {
   let deliverable: Record<string, unknown> = {};
-  let feedback: string;
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const ask = async (contents: string) => {
-      const res = await ai.models.generateContent({
-        model: AGENT_MODEL,
-        contents,
-        config: { responseMimeType: 'application/json' },
-      });
-      if (!res.text) throw new Error('The agent returned an empty response.');
-      return JSON.parse(res.text);
-    };
+    const step = task.input_artifact?.step;
+    if (isSiteStep(step)) {
+      const { passed, feedback: note, output } = await runSiteStep(
+        task.project_id,
+        step,
+        scope,
+        task.input_artifact?.previous_qa_feedback
+      );
+      if (passed) return { status: 'completed', output_artifact: { ...output, qa_signoff: note } };
+      return retryOrFail(task, output, note);
+    }
 
-    deliverable = await ask(
+    deliverable = await askForJson(
       `${PROMPTS[task.assigned_agent] ?? AGENT_PROMPTS.FULLSTACK_DEV}\n\nTICKET: ${task.title}\nCONTEXT & ACCEPTANCE CRITERIA:\n${JSON.stringify(task.input_artifact)}`
     );
-    const verdict = await ask(
+    const verdict = await askForJson(
       `${AGENT_PROMPTS.QA_AUDITOR}\n\nACCEPTANCE CRITERIA:\n${JSON.stringify(
         task.input_artifact?.acceptance_criteria ?? []
       )}\n\nAGENT OUTPUT:\n${JSON.stringify(deliverable)}`
@@ -128,12 +133,14 @@ async function runTask(task: Task) {
         output_artifact: { ...deliverable, qa_signoff: verdict.feedback },
       };
     }
-    feedback = String(verdict.feedback ?? 'QA rejected the work without feedback.');
+    return retryOrFail(task, deliverable, String(verdict.feedback ?? 'QA rejected the work without feedback.'));
   } catch (error) {
     console.error(`Task ${task.id} failed.`, error);
-    feedback = 'The agent could not finish this task.';
+    return retryOrFail(task, deliverable, 'The agent could not finish this task.');
   }
+}
 
+function retryOrFail(task: Task, deliverable: Record<string, unknown>, feedback: string) {
   if (task.retry_count < MAX_RETRIES) {
     return {
       status: 'pending',
@@ -144,15 +151,16 @@ async function runTask(task: Task) {
   return { status: 'failed', output_artifact: { ...deliverable, qa_failure: feedback } };
 }
 
-/** Closes the project once every task has ended. Failed work goes to qa_review, never to the client as passed. */
-async function finishProject(projectId: string) {
+/** Closes the project once every task has ended, or when a failed step blocks the rest. Failed work goes to qa_review, never to the client as passed. */
+async function finishProject(projectId: string, blocked = false) {
   const supabase = getSupabase();
   const { data: tasks, error } = await supabase
     .from('agency_tasks')
     .select('status')
     .eq('project_id', projectId);
   if (error) throw error;
-  if (!tasks.length || tasks.some((t) => t.status === 'pending' || t.status === 'running')) return;
+  const busy = tasks.some((t) => t.status === 'running' || (t.status === 'pending' && !blocked));
+  if (!tasks.length || busy) return;
 
   const failed = tasks.filter((t) => t.status === 'failed').length;
   const { data: moved, error: moveError } = await supabase
@@ -171,7 +179,7 @@ async function finishProject(projectId: string) {
     project_id: projectId,
     sender_role: 'pm_agent',
     content: failed
-      ? `${tasks.length - failed} of ${tasks.length} tickets passed automated QA. The rest did not pass and need a manual check before we hand over your project.`
+      ? 'Part of your project did not pass our automated checks. It needs a manual check before we hand it over.'
       : 'All sprint tickets have passed automated QA! Your deliverables are ready for review right here in your portal.',
   });
   if (messageError) throw messageError;

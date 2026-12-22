@@ -1,6 +1,6 @@
-import { GoogleGenAI } from '@google/genai';
-import { AGENT_MODEL } from '@/lib/agents/model';
+import { askForJson } from '@/lib/agents/ask';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
+import { SITE_STEPS } from '@/lib/site/steps';
 import { isStuck } from '@/lib/stuck-tasks';
 import { getSupabase } from '@/lib/supabase';
 
@@ -13,8 +13,26 @@ function isTicket(value: unknown): value is Ticket {
   return typeof ticket?.agent === 'string' && typeof ticket.title === 'string';
 }
 
+async function writeBacklog(scope: unknown) {
+  const backlog = await askForJson(
+    `${AGENT_PROMPTS.PRODUCT_OWNER}\n\nAPPROVED SCOPE:\n${JSON.stringify(scope)}`
+  );
+  const tickets = backlog.tickets;
+  if (!Array.isArray(tickets) || !tickets.length || !tickets.every(isTicket)) {
+    throw new Error('The Product Owner returned no usable tickets.');
+  }
+  return tickets.map((ticket) => ({
+    assigned_agent: ticket.agent,
+    title: ticket.title,
+    input_artifact: {
+      acceptance_criteria: ticket.acceptance_criteria,
+      prd: typeof backlog.prd_markdown === 'string' ? backlog.prd_markdown : '',
+    },
+  }));
+}
+
 /**
- * Lets the Product Owner turn the paid scope into tasks. Runs in the worker, so that
+ * Turns the paid scope into tasks. Runs in the worker, so that
  * the payment webhook can answer Stripe right away.
  * Returns whether the worker should be called again.
  */
@@ -22,7 +40,7 @@ export async function planProject(projectId: string): Promise<boolean> {
   const supabase = getSupabase();
   const { data: project, error } = await supabase
     .from('projects')
-    .select('scope_json, planning_started_at, planning_attempts')
+    .select('service_track, scope_json, planning_started_at, planning_attempts')
     .eq('id', projectId)
     .single();
   if (error) throw error;
@@ -62,27 +80,21 @@ export async function planProject(projectId: string): Promise<boolean> {
   if (!claimed.length) return false;
 
   try {
-    const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-    const res = await ai.models.generateContent({
-      model: AGENT_MODEL,
-      contents: `${AGENT_PROMPTS.PRODUCT_OWNER}\n\nAPPROVED SCOPE:\n${JSON.stringify(project.scope_json)}`,
-      config: { responseMimeType: 'application/json' },
-    });
-    const backlog = JSON.parse(res.text ?? '');
-    const tickets: unknown = backlog?.tickets;
-    if (!Array.isArray(tickets) || !tickets.length || !tickets.every(isTicket)) {
-      throw new Error('The Product Owner returned no usable tickets.');
-    }
+    // A landing page always takes the same steps, so it needs no Product Owner.
+    const tasks =
+      project.service_track === 'landing_page'
+        ? SITE_STEPS.map(({ step, agent, title }) => ({
+            assigned_agent: agent,
+            title,
+            input_artifact: { step },
+          }))
+        : await writeBacklog(project.scope_json);
 
     const { error: insertError } = await supabase.from('agency_tasks').insert(
-      tickets.map((ticket) => ({
+      tasks.map((task, position) => ({
+        ...task,
         project_id: projectId,
-        assigned_agent: ticket.agent,
-        title: ticket.title,
-        input_artifact: {
-          acceptance_criteria: ticket.acceptance_criteria,
-          prd: typeof backlog.prd_markdown === 'string' ? backlog.prd_markdown : '',
-        },
+        position,
         status: 'pending',
       }))
     );

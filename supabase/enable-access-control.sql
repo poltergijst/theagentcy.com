@@ -2,6 +2,7 @@
 alter table projects add column if not exists access_token uuid not null default gen_random_uuid();
 alter table projects add column if not exists planning_started_at timestamp with time zone;
 alter table projects add column if not exists planning_attempts integer not null default 0;
+alter table agency_tasks add column if not exists position integer not null default 0;
 alter table agency_tasks add column if not exists started_at timestamp with time zone;
 
 -- No policies on purpose: the public key can read and write nothing.
@@ -60,3 +61,14 @@ create table if not exists payment_events (
 );
 alter table payment_events enable row level security;
 grant all on payment_events to service_role;
+
+-- The website of each project. Every agent reads and changes the same files.
+create table if not exists project_files (
+  project_id uuid not null references projects(id) on delete cascade,
+  path text not null,
+  content text not null,
+  updated_at timestamp with time zone not null default now(),
+  primary key (project_id, path)
+);
+alter table project_files enable row level security;
+grant all on project_files to service_role;

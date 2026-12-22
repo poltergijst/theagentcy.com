@@ -20,6 +20,7 @@ export async function GET(
         .from('agency_tasks')
         .select('id, assigned_agent, status, title, output_artifact, started_at')
         .eq('project_id', project.id)
+        .order('position', { ascending: true })
         .order('created_at', { ascending: true }),
       supabase
         .from('messages')

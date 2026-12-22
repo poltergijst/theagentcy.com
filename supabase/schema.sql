@@ -39,6 +39,7 @@ create table agency_tasks (
   project_id uuid references projects(id) on delete cascade,
   assigned_agent text not null,
   title text not null,
+  position integer not null default 0,
   input_artifact jsonb,
   output_artifact jsonb,
   status text default 'pending' check (status in ('pending', 'running', 'failed', 'completed')),
@@ -103,3 +104,14 @@ create table if not exists payment_events (
 );
 alter table payment_events enable row level security;
 grant all on payment_events to service_role;
+
+-- The website of each project. Every agent reads and changes the same files.
+create table if not exists project_files (
+  project_id uuid not null references projects(id) on delete cascade,
+  path text not null,
+  content text not null,
+  updated_at timestamp with time zone not null default now(),
+  primary key (project_id, path)
+);
+alter table project_files enable row level security;
+grant all on project_files to service_role;

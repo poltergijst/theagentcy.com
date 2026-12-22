@@ -1,0 +1,136 @@
+import { askForJson } from '@/lib/agents/ask';
+import { SITE_PROMPTS } from '@/lib/site/prompts';
+import { checkChange, readFiles, type SiteFile } from '@/lib/site/rules';
+import { STARTER_FILES, TEMPLATE_FILES } from '@/lib/site/template';
+import { getSupabase } from '@/lib/supabase';
+
+type Json = Record<string, unknown>;
+export type SiteStep = 'plan' | 'copy' | 'build';
+export type StepResult = { passed: boolean; feedback: string; output: Json };
+
+/** The fixed steps for a landing page. Each one needs the result of the one before. */
+export const SITE_STEPS: { step: SiteStep; agent: string; title: string }[] = [
+  { step: 'plan', agent: 'architect', title: 'Plan the page' },
+  { step: 'copy', agent: 'copywriter', title: 'Write the text' },
+  { step: 'build', agent: 'dev', title: 'Build the site' },
+];
+
+export function isSiteStep(value: unknown): value is SiteStep {
+  return SITE_STEPS.some((s) => s.step === value);
+}
+
+/** The files the agents have written so far. */
+export async function loadSiteFiles(projectId: string): Promise<SiteFile[]> {
+  const { data, error } = await getSupabase()
+    .from('project_files')
+    .select('path, content')
+    .eq('project_id', projectId)
+    .order('path', { ascending: true });
+  if (error) throw error;
+  return data;
+}
+
+/** The complete site, ready to build. Locked files always come from the template. */
+export function completeSite(files: SiteFile[]): SiteFile[] {
+  const all = {
+    ...STARTER_FILES,
+    ...Object.fromEntries(files.map((f) => [f.path, f.content])),
+    ...TEMPLATE_FILES,
+  };
+  return Object.entries(all).map(([path, content]) => ({ path, content }));
+}
+
+const section = (name: string, value: unknown) =>
+  `\n\n${name}:\n${typeof value === 'string' ? value : JSON.stringify(value)}`;
+
+const texts = (value: unknown) =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : [];
+
+export async function runSiteStep(
+  projectId: string,
+  step: SiteStep,
+  scope: Json,
+  previousFeedback: unknown
+): Promise<StepResult> {
+  const { data: done, error } = await getSupabase()
+    .from('agency_tasks')
+    .select('input_artifact, output_artifact')
+    .eq('project_id', projectId)
+    .eq('status', 'completed');
+  if (error) throw error;
+  const result = (name: SiteStep): Json =>
+    done.find((t) => t.input_artifact?.step === name)?.output_artifact?.result ?? {};
+
+  const feedback = previousFeedback ? section('FIX THIS FROM YOUR LAST ATTEMPT', previousFeedback) : '';
+  const scopeText = section('SCOPE', scope);
+
+  if (step === 'plan') {
+    const plan = await askForJson(SITE_PROMPTS.plan + scopeText + feedback);
+    const count = Array.isArray(plan.sections) ? plan.sections.length : 0;
+    const passed = count >= 1 && count <= 7;
+    return {
+      passed,
+      feedback: passed ? 'The plan is complete.' : `The plan has ${count} sections. Use 1 to 7.`,
+      output: { result: plan },
+    };
+  }
+
+  const planText = section('PLAN', result('plan'));
+
+  if (step === 'copy') {
+    const copy = await askForJson(SITE_PROMPTS.copy + scopeText + planText + feedback);
+    if (!Array.isArray(copy.sections) || !copy.sections.length) {
+      return { passed: false, feedback: 'The copy has no sections.', output: { result: copy } };
+    }
+    const verdict = await askForJson(SITE_PROMPTS.checkCopy + scopeText + planText + section('COPY', copy));
+    const invented = texts(verdict.invented_facts);
+    return {
+      passed: verdict.passed === true && !invented.length,
+      feedback: [verdict.feedback, ...invented.map((f) => `Remove this invented fact: ${f}`)].filter(Boolean).join('\n'),
+      output: { result: copy },
+    };
+  }
+
+  const copyText = section('APPROVED COPY', result('copy'));
+  const current = await loadSiteFiles(projectId);
+  const answer = await askForJson(
+    SITE_PROMPTS.build + scopeText + planText + copyText +
+      section('CURRENT FILES', current.length ? current : completeSite([]).filter((f) => f.path in STARTER_FILES)) +
+      feedback
+  );
+  const changed = readFiles(answer.files);
+  const problems = checkChange(changed, current);
+  if (problems.length) {
+    // Refused as a whole. Nothing is saved.
+    return { passed: false, feedback: problems.join('\n'), output: { refused: problems } };
+  }
+
+  const { error: saveError } = await getSupabase()
+    .from('project_files')
+    .upsert(
+      changed.map((f) => ({ project_id: projectId, ...f, updated_at: new Date().toISOString() })),
+      { onConflict: 'project_id,path' }
+    );
+  if (saveError) throw saveError;
+
+  const files = await loadSiteFiles(projectId);
+  const verdict = await askForJson(SITE_PROMPTS.checkBuild + scopeText + copyText + section('FILES', files));
+
+  // Judge each agreed deliverable here, so that a cheerful "passed" can't hide a missing one.
+  const checked = Array.isArray(verdict.deliverables) ? (verdict.deliverables as Json[]) : [];
+  const deliverables = texts(scope.deliverables).map((name) => ({
+    name,
+    present: checked.some((d) => d?.name === name && d.present === true),
+  }));
+  const missing = deliverables.filter((d) => !d.present);
+  const invented = texts(verdict.invented_facts);
+  return {
+    passed: verdict.passed === true && !missing.length && !invented.length,
+    feedback: [
+      verdict.feedback,
+      ...missing.map((d) => `Missing deliverable: ${d.name}`),
+      ...invented.map((f) => `Remove this invented fact: ${f}`),
+    ].filter(Boolean).join('\n'),
+    output: { result: { files: files.map((f) => f.path), deliverables } },
+  };
+}
