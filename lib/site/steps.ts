@@ -1,18 +1,27 @@
 import { askForJson } from '@/lib/agents/ask';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
+import { checkSite } from '@/lib/site/checks';
+import { buildSite } from '@/lib/site/deploy';
 import { checkChange, readFiles, type SiteFile } from '@/lib/site/rules';
 import { STARTER_FILES, TEMPLATE_FILES } from '@/lib/site/template';
 import { getSupabase } from '@/lib/supabase';
 
 type Json = Record<string, unknown>;
-export type SiteStep = 'plan' | 'copy' | 'build';
-export type StepResult = { passed: boolean; feedback: string; output: Json };
+export type SiteStep = 'plan' | 'copy' | 'build' | 'check';
+export type StepResult = {
+  passed: boolean;
+  feedback: string;
+  output: Json;
+  /** The site itself is wrong, so the developer has to change it before the next check. */
+  rebuild?: boolean;
+};
 
 /** The fixed steps for a landing page. Each one needs the result of the one before. */
 export const SITE_STEPS: { step: SiteStep; agent: string; title: string }[] = [
   { step: 'plan', agent: 'architect', title: 'Plan the page' },
   { step: 'copy', agent: 'copywriter', title: 'Write the text' },
   { step: 'build', agent: 'dev', title: 'Build the site' },
+  { step: 'check', agent: 'qa', title: 'Check the site' },
 ];
 
 export function isSiteStep(value: unknown): value is SiteStep {
@@ -52,6 +61,8 @@ export async function runSiteStep(
   scope: Json,
   previousFeedback: unknown
 ): Promise<StepResult> {
+  if (step === 'check') return checkBuiltSite(projectId);
+
   const { data: done, error } = await getSupabase()
     .from('agency_tasks')
     .select('input_artifact, output_artifact')
@@ -133,4 +144,53 @@ export async function runSiteStep(
     ].filter(Boolean).join('\n'),
     output: { result: { files: files.map((f) => f.path), deliverables } },
   };
+}
+
+async function checkBuiltSite(projectId: string): Promise<StepResult> {
+  const build = await buildSite(projectId, completeSite(await loadSiteFiles(projectId)));
+  if (!build.ok) {
+    return {
+      passed: false,
+      rebuild: true,
+      feedback: `The site does not build. End of the build log:\n${build.error}`,
+      output: { result: { built: false } },
+    };
+  }
+
+  const { problems, ...scores } = await checkSite(build.url);
+  const result = { built: true, url: build.url, ...scores, problems };
+  if (problems.length) {
+    return { passed: false, rebuild: true, feedback: problems.join('\n'), output: { result } };
+  }
+
+  // Only a site that passed gets a preview address in the portal.
+  const { error } = await getSupabase()
+    .from('projects')
+    .update({ preview_url: build.url, updated_at: new Date().toISOString() })
+    .eq('id', projectId);
+  if (error) throw error;
+  return { passed: true, feedback: 'The site builds and passes every check.', output: { result } };
+}
+
+/** Sends the site back to the developer. The check stays open and runs again after the build. */
+export async function reopenBuild(projectId: string, feedback: string) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('agency_tasks')
+    .select('id, input_artifact')
+    .eq('project_id', projectId)
+    .eq('status', 'completed');
+  if (error) throw error;
+  const build = data.find((t) => t.input_artifact?.step === 'build');
+  if (!build) throw new Error('There is no finished build to send back.');
+
+  const { error: reopenError } = await supabase
+    .from('agency_tasks')
+    .update({
+      status: 'pending',
+      retry_count: 0,
+      input_artifact: { ...build.input_artifact, previous_qa_feedback: feedback },
+    })
+    .eq('id', build.id);
+  if (reopenError) throw reopenError;
 }

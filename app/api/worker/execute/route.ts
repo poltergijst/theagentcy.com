@@ -3,7 +3,7 @@ import { askForJson } from '@/lib/agents/ask';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
 import { planProject } from '@/lib/plan-project';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
-import { isSiteStep, runSiteStep } from '@/lib/site/steps';
+import { isSiteStep, reopenBuild, runSiteStep } from '@/lib/site/steps';
 import { getSupabase } from '@/lib/supabase';
 import { MAX_RETRIES, releaseStuckTasks } from '@/lib/stuck-tasks';
 
@@ -108,13 +108,14 @@ async function runTask(task: Task, scope: Record<string, unknown>) {
   try {
     const step = task.input_artifact?.step;
     if (isSiteStep(step)) {
-      const { passed, feedback: note, output } = await runSiteStep(
+      const { passed, feedback: note, output, rebuild } = await runSiteStep(
         task.project_id,
         step,
         scope,
         task.input_artifact?.previous_qa_feedback
       );
       if (passed) return { status: 'completed', output_artifact: { ...output, qa_signoff: note } };
+      if (rebuild && task.retry_count < MAX_RETRIES) await reopenBuild(task.project_id, note);
       return retryOrFail(task, output, note);
     }
 
