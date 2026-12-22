@@ -33,16 +33,16 @@ export function builtPage(tasks: Task[]): string | null {
 }
 
 /** Checked before anything is written, so that a refused action leaves the steps as they are. */
-async function isStopped(projectId: string) {
+async function findStopped(projectId: string) {
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('id')
+    .select('change_rounds')
     .eq('id', projectId)
     .eq('status', 'qa_review')
     .eq('on_hold', false)
     .is('refund_requested_at', null);
   if (error) throw error;
-  return data.length > 0;
+  return data.length ? data[0] : null;
 }
 
 async function restart(projectId: string, change: Json, message: string) {
@@ -66,7 +66,7 @@ async function restart(projectId: string, change: Json, message: string) {
 
 /** The agents try the failed steps again, with the owner's note. Every write can be repeated. */
 export async function retryProject(projectId: string, note: string): Promise<boolean> {
-  if (!(await isStopped(projectId))) return false;
+  if (!(await findStopped(projectId))) return false;
   const supabase = getSupabase();
   const tasks = await loadTasks(projectId);
   for (const task of tasks.filter((t) => t.status === 'failed')) {
@@ -108,13 +108,15 @@ export async function retryProject(projectId: string, note: string): Promise<boo
 
 /** Shows the client the page that failed only its last checks. */
 export async function deliverProject(projectId: string): Promise<boolean> {
-  if (!(await isStopped(projectId))) return false;
+  const stopped = await findStopped(projectId);
+  if (!stopped) return false;
   const supabase = getSupabase();
   const tasks = await loadTasks(projectId);
   const url = builtPage(tasks);
   // Without a failed check, an earlier attempt already saved the page and only the last step is left.
   if (url) {
-    await approveSite(projectId, url);
+    // The version of this moment: the client can accept the one before it while we save.
+    await approveSite(projectId, stopped.change_rounds + 1, url);
     const { error } = await supabase
       .from('agency_tasks')
       .update({ status: 'completed' })

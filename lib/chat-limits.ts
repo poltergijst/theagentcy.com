@@ -14,9 +14,10 @@ const DAY = 24 * HOUR;
 const VISITOR_PER_HOUR = 30;
 const VISITOR_PER_DAY = 80;
 const PROJECT_PER_DAY = 60;
-// So that a few visitors can't use up the new chats of everyone.
+// So that a few visitors, or one connection with many addresses, can't use up the messages of everyone.
 const NEW_PER_VISITOR = 10;
 const NEW_PER_NETWORK = 40;
+const OPEN_PER_NETWORK = 160;
 // Counted apart, so that many new visitors can't stop a client who is halfway through a quote.
 const NEW_CHATS_PER_DAY = 400;
 const OPEN_CHATS_PER_DAY = 800;
@@ -44,7 +45,7 @@ export const acceptBlockedUntil = (projectId: string) =>
   blockedUntil([[`accept:${projectId}`, ACCEPTS_PER_DAY, DAY]]);
 
 const LINK_TRIES_PER_HOUR = 20;
-const LINKS_PER_VISITOR_PER_DAY = 5;
+const LINKS_PER_NETWORK_PER_DAY = 5;
 const LINKS_PER_ADDRESS_PER_DAY = 20;
 
 /** Counts a request for an access link, or the use of one. */
@@ -53,12 +54,12 @@ export const linksBlockedUntil = (req: NextRequest) =>
 
 /**
  * Counts the links sent to one address, so that nobody can flood a mailbox through us.
- * First per visitor, so that a stranger can't use up the links of the client.
+ * First per connection, so that one stranger can't use up the links of the client.
  */
 export const addressBlocked = async (req: NextRequest, email: string) =>
   Boolean(
     await blockedUntil([
-      [`address:${hashed(`${visitorKey(req)} ${email}`)}`, LINKS_PER_VISITOR_PER_DAY, DAY],
+      [`address:${hashed(`${visitorKey(req, 3)} ${email}`)}`, LINKS_PER_NETWORK_PER_DAY, DAY],
       [`address:${hashed(email)}`, LINKS_PER_ADDRESS_PER_DAY, DAY],
     ])
   );
@@ -73,7 +74,10 @@ export async function chatBlockedUntil(req: NextRequest, projectId?: string) {
     [visitor, VISITOR_PER_HOUR, HOUR],
     [`${visitor}:day`, VISITOR_PER_DAY, DAY],
     ...(projectId
-      ? ([[`project:${projectId}`, PROJECT_PER_DAY, DAY]] as Limit[])
+      ? ([
+          [`project:${projectId}`, PROJECT_PER_DAY, DAY],
+          [`${visitorKey(req, 3)}:net-open`, OPEN_PER_NETWORK, DAY],
+        ] as Limit[])
       : ([
           [`${visitor}:new`, NEW_PER_VISITOR, DAY],
           [`${visitorKey(req, 3)}:net`, NEW_PER_NETWORK, DAY],

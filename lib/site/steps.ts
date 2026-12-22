@@ -147,6 +147,7 @@ export async function runSiteStep(
 }
 
 async function checkBuiltSite(projectId: string, scope: Json): Promise<StepResult> {
+  const version = await nextVersion(projectId);
   const source = await loadSiteFiles(projectId);
   const site = renderSite(source, { preview: true });
   const url = await deployPreview(projectId, site);
@@ -160,7 +161,7 @@ async function checkBuiltSite(projectId: string, scope: Json): Promise<StepResul
     return { passed: false, rebuild: true, feedback: problems.join('\n'), output: { result } };
   }
 
-  await keepVersion(projectId, url, { source, site });
+  await keepVersion(projectId, version, url, { source, site });
   if (clientLinks.length) {
     const { error } = await getSupabase().from('messages').insert({
       project_id: projectId,
@@ -172,17 +173,21 @@ async function checkBuiltSite(projectId: string, scope: Json): Promise<StepResul
   return { passed: true, feedback: 'The site passes every check.', output: { result } };
 }
 
-/** Saves this version and shows it in the portal. Only for a site that passed, or that the owner approved. */
-async function keepVersion(projectId: string, url: string, files: { source: SiteFile[]; site: SiteFile[] }) {
-  const supabase = getSupabase();
-  const { data: project, error } = await supabase.from('projects').select('change_rounds').eq('id', projectId).single();
+/** Read before the work on a version starts, because accepting an earlier one meanwhile sets the count back. */
+async function nextVersion(projectId: string): Promise<number> {
+  const { data, error } = await getSupabase().from('projects').select('change_rounds').eq('id', projectId).single();
   if (error) throw error;
+  return data.change_rounds + 1;
+}
 
+/** Saves this version and shows it in the portal. Only for a site that passed, or that the owner approved. */
+async function keepVersion(projectId: string, version: number, url: string, files: { source: SiteFile[]; site: SiteFile[] }) {
+  const supabase = getSupabase();
   // Kept as it is, so that it stays clear which version the client accepted. First, because every preview needs its copy.
   const { error: versionError } = await supabase
     .from('site_versions')
     .upsert(
-      { project_id: projectId, version: project.change_rounds + 1, files, preview_url: url },
+      { project_id: projectId, version, files, preview_url: url },
       { onConflict: 'project_id,version' }
     );
   if (versionError) throw versionError;
@@ -197,9 +202,9 @@ async function keepVersion(projectId: string, url: string, files: { source: Site
 }
 
 /** Keeps the built site that didn't pass every check, because the owner looked at it and approved it. */
-export async function approveSite(projectId: string, url: string) {
+export async function approveSite(projectId: string, version: number, url: string) {
   const source = await loadSiteFiles(projectId);
-  await keepVersion(projectId, url, { source, site: renderSite(source, { preview: true }) });
+  await keepVersion(projectId, version, url, { source, site: renderSite(source, { preview: true }) });
 }
 
 /** The changes the client asked for, round by round. */
