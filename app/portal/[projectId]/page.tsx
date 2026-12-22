@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useCallback, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
@@ -28,11 +28,25 @@ type ProjectMessage = {
   content: string;
 };
 
-export default function ClientPortal({
-  params,
-}: {
+type PortalProps = {
   params: Promise<{ projectId: string }>;
-}) {
+};
+
+export default function ClientPortal({ params }: PortalProps) {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-neutral-950 text-neutral-400 flex items-center justify-center font-mono text-sm">
+          Loading Agentcy Workspace...
+        </div>
+      }
+    >
+      <PortalBoard params={params} />
+    </Suspense>
+  );
+}
+
+function PortalBoard({ params }: PortalProps) {
   const { projectId } = use(params);
   const [project, setProject] = useState<Project | null>(null);
   const [tasks, setTasks] = useState<AgencyTask[]>([]);

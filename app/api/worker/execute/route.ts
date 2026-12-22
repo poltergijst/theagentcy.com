@@ -135,12 +135,13 @@ export async function POST(req: Request) {
       taskId: task.id,
       title: task.title,
     });
-  } catch (err: any) {
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Agent execution failed.';
     await supabase
       .from('agency_tasks')
-      .update({ status: 'failed', output_artifact: { error: err.message } })
+      .update({ status: 'failed', output_artifact: { error: message } })
       .eq('id', task.id);
 
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
