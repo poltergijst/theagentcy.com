@@ -17,9 +17,9 @@ export const PROMISES = {
   buyerNote: 'We sell to businesses in the EU. We can\'t take orders from private customers or from other countries yet.',
   /** The terms the client accepts. While this is null, the client accepts only the job sheet. */
   terms: null as { version: string; url: string } | null,
-  // Hosting isn't promised yet: a lawyer still has to confirm the terms of the host.
+  // The plan is to include 12 months of hosting. Add it here once a lawyer has confirmed the terms of the host.
   included: ['One page, one language, up to 7 sections', 'Text written for you', 'Title and description for search engines', 'Two rounds of changes'],
-  excluded: ['Hosting or a domain name. You get the files, and you or your web host put them online', 'A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
+  excluded: ['A domain name', 'A contact form, only a contact link', 'A web shop, sign-in or database', "Photos or a logo, because we can't receive files yet", 'Invented reviews, customers or figures'],
 };
 
 /** The right to stop, in words. Empty when it's switched off. */

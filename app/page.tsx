@@ -11,7 +11,7 @@ const STAGES = [
   ["Agree", "The sales agent asks questions and fills in the job sheet. You accept it and pay half."],
   ["Make", "AI agents plan the page, write the text and build it. You follow the steps on your own job page."],
   ["Check", "We check the links, the speed on a phone and the accessibility before you see the page."],
-  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the second half and get the files, ready to put online."],
+  ["Accept", "You open the preview and ask for changes or accept it. Then you pay the second half and get the files."],
 ];
 
 const NOTES = [
