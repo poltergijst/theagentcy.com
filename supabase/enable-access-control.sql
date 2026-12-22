@@ -90,3 +90,46 @@ create table if not exists scope_acceptances (
 alter table scope_acceptances enable row level security;
 revoke all on scope_acceptances from service_role;
 grant select, insert on scope_acceptances to service_role;
+
+-- Change rounds and acceptance of the finished page.
+alter table projects add column if not exists change_rounds integer not null default 0;
+alter table projects add column if not exists review_started_at timestamp with time zone;
+alter table projects drop constraint if exists projects_status_check;
+alter table projects add constraint projects_status_check check (status in (
+  'discovery', 'quoted', 'awaiting_payment', 'in_progress', 'qa_review', 'client_review', 'accepted', 'completed'
+));
+
+-- Every version of a site that passed the checks.
+create table if not exists site_versions (
+  project_id uuid not null references projects(id) on delete cascade,
+  version integer not null,
+  files jsonb not null,
+  preview_url text not null,
+  created_at timestamp with time zone not null default now(),
+  primary key (project_id, version)
+);
+alter table site_versions enable row level security;
+grant all on site_versions to service_role;
+
+-- What a client asked to change. The round is empty until the work starts, and each round can start once.
+create table if not exists change_requests (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references projects(id) on delete cascade,
+  request text not null,
+  items jsonb not null,
+  round integer,
+  created_at timestamp with time zone not null default now(),
+  unique (project_id, round)
+);
+alter table change_requests enable row level security;
+grant all on change_requests to service_role;
+
+-- The version the client accepted. One row per project, only added, never changed.
+create table if not exists site_acceptances (
+  project_id uuid primary key references projects(id) on delete cascade,
+  version integer not null,
+  accepted_at timestamp with time zone not null default now()
+);
+alter table site_acceptances enable row level security;
+revoke all on site_acceptances from service_role;
+grant select, insert on site_acceptances to service_role;

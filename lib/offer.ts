@@ -1,5 +1,9 @@
 // Promises and conditions the owner still has to confirm. Change them here and every text follows.
 export const PROMISES = {
+  /** How often a client can ask for changes. The text in `included` says the same. */
+  changeRounds: 2,
+  /** Days without an answer to a preview before a job is paused. */
+  pauseAfterDays: 14,
   /** Hours between the deposit and the first preview. An aim, not a guarantee. */
   previewHours: 48,
   /** Where clients can reach a person. Nothing is shown while this is null. */
@@ -20,25 +24,26 @@ export const SERVICES = {
     available: true,
     priceCents: 150000,
     description:
-      `($1,500 | ${PROMISES.previewHours}h is our aim for the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
+      `(€1,500 | ${PROMISES.previewHours}h is our aim for the first preview): High-converting Next.js marketing site, copywriting, SEO, Vercel deployment.`,
   },
   saas_mvp: {
     available: false,
     priceCents: 450000,
     description:
-      '($4,500 | 5-day delivery): Full-stack Next.js + Supabase + Stripe web app with auth, DB, and core CRUD workflow.',
+      '(€4,500 | 5-day delivery): Full-stack Next.js + Supabase + Stripe web app with auth, DB, and core CRUD workflow.',
   },
   marketing_campaign: {
     available: false,
     priceCents: 200000,
     description:
-      '($2,000 | 72h delivery): Go-to-market strategy, ad copy variations, 30-day social calendar, and automated email drip sequence.',
+      '(€2,000 | 72h delivery): Go-to-market strategy, ad copy variations, 30-day social calendar, and automated email drip sequence.',
   },
 } as const;
 
 export type ServiceTrack = keyof typeof SERVICES;
 
-export const CURRENCY = 'usd';
+/** Amounts exclude VAT. */
+export const CURRENCY = 'eur';
 
 export const depositCents = (priceCents: number) => Math.round(priceCents * 0.5);
 

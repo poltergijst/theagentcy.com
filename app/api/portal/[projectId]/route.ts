@@ -16,7 +16,7 @@ export async function GET(
     }
 
     const supabase = getSupabase();
-    const [tasks, messages, payments] = await Promise.all([
+    const [tasks, messages, payments, requests, acceptances] = await Promise.all([
       supabase
         .from('agency_tasks')
         .select('id, title, status, input_artifact, output_artifact, started_at')
@@ -36,10 +36,18 @@ export async function GET(
         .eq('project_id', project.id)
         .eq('outcome', 'started')
         .limit(1),
+      supabase
+        .from('change_requests')
+        .select('id, request, items, round, created_at')
+        .eq('project_id', project.id)
+        .order('created_at', { ascending: true }),
+      supabase.from('site_acceptances').select('accepted_at').eq('project_id', project.id).limit(1),
     ]);
     if (tasks.error) throw tasks.error;
     if (messages.error) throw messages.error;
     if (payments.error) throw payments.error;
+    if (requests.error) throw requests.error;
+    if (acceptances.error) throw acceptances.error;
 
     // The worker calls itself after each task. When the server stopped midway that chain
     // is broken, so restart it from here. Claims keep two workers off the same task.
@@ -58,6 +66,8 @@ export async function GET(
         project,
         tasks: tasks.data,
         messages: messages.data,
+        requests: requests.data,
+        acceptedAt: acceptances.data[0]?.accepted_at ?? null,
         paidAt: payments.data[0]?.created_at ?? null,
       }),
       { headers: { 'Cache-Control': 'no-store' } }

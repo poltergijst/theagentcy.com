@@ -7,6 +7,9 @@ import { STARTER_FILES, TEMPLATE_FILES } from '@/lib/site/template';
 import { getSupabase } from '@/lib/supabase';
 
 type Json = Record<string, unknown>;
+/** One change from a client, and whether it fits the job sheet. */
+export type ChangeItem = { text: string; fits: boolean; reason: string };
+
 export type SiteStep = 'plan' | 'copy' | 'build' | 'check';
 export type StepResult = {
   passed: boolean;
@@ -102,7 +105,8 @@ export async function runSiteStep(
     };
   }
 
-  const copyText = section('APPROVED COPY', result('copy'));
+  const changes = await loadChanges(projectId);
+  const copyText = section('APPROVED COPY', result('copy')) + (changes.length ? section('CLIENT CHANGES', changes) : '');
   const current = await loadSiteFiles(projectId);
   const answer = await askForJson(
     SITE_PROMPTS.build + scopeText + planText + copyText +
@@ -147,7 +151,8 @@ export async function runSiteStep(
 }
 
 async function checkBuiltSite(projectId: string): Promise<StepResult> {
-  const build = await buildSite(projectId, completeSite(await loadSiteFiles(projectId)));
+  const files = completeSite(await loadSiteFiles(projectId));
+  const build = await buildSite(projectId, files);
   if (!build.ok) {
     return {
       passed: false,
@@ -164,12 +169,59 @@ async function checkBuiltSite(projectId: string): Promise<StepResult> {
   }
 
   // Only a site that passed gets a preview address in the portal.
-  const { error } = await getSupabase()
+  const { data: project, error } = await getSupabase()
     .from('projects')
     .update({ preview_url: build.url, updated_at: new Date().toISOString() })
-    .eq('id', projectId);
+    .eq('id', projectId)
+    .select('change_rounds')
+    .single();
   if (error) throw error;
+
+  // Kept as it is, so that it stays clear which version the client accepted.
+  const { error: versionError } = await getSupabase()
+    .from('site_versions')
+    .upsert(
+      { project_id: projectId, version: project.change_rounds + 1, files, preview_url: build.url },
+      { onConflict: 'project_id,version' }
+    );
+  if (versionError) throw versionError;
   return { passed: true, feedback: 'The site builds and passes every check.', output: { result } };
+}
+
+/** The changes the client asked for, round by round. */
+async function loadChanges(projectId: string) {
+  const { data, error } = await getSupabase()
+    .from('change_requests')
+    .select('round, items')
+    .eq('project_id', projectId)
+    .not('round', 'is', null)
+    .order('round', { ascending: true });
+  if (error) throw error;
+  return data.map((r) => ({
+    round: r.round,
+    changes: (r.items as ChangeItem[]).filter((i) => i.fits).map((i) => i.text),
+  }));
+}
+
+/** Puts the last two steps back in the queue for a change round. Safe to repeat. */
+export async function queueRebuild(projectId: string) {
+  const supabase = getSupabase();
+  const { data, error } = await supabase
+    .from('agency_tasks')
+    .select('id, input_artifact')
+    .eq('project_id', projectId)
+    .eq('status', 'completed');
+  if (error) throw error;
+  for (const task of data) {
+    const step = task.input_artifact?.step;
+    if (step !== 'build' && step !== 'check') continue;
+    const { error: queueError } = await supabase
+      .from('agency_tasks')
+      .update({ status: 'pending', retry_count: 0, started_at: null, output_artifact: null, input_artifact: { step } })
+      .eq('id', task.id)
+      .eq('status', 'completed');
+    if (queueError) throw queueError;
+  }
 }
 
 /** Sends the site back to the developer. The check stays open and runs again after the build. */

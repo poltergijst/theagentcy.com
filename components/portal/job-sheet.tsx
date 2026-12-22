@@ -3,20 +3,25 @@ import { Mark } from "@/components/portal/mark";
 import type { Mark as MarkName, PortalView } from "@/lib/portal-view";
 
 function route(view: PortalView): { name: string; mark: MarkName; at: string }[] {
-  const { stage, paidAt, previewAt } = view;
+  const { stage, paidAt, previewAt, acceptedAt } = view;
   const paid = stage !== "unpaid";
-  const ready = stage === "review" || stage === "done";
-  const accepted = stage === "done";
-  const later = { mark: accepted ? "done" : "wait", at: "" } as const;
+  const done = stage === "done";
+  const accepted = stage === "accepted" || done;
+  const ready = accepted || stage === "review" || stage === "paused";
+  const later = { mark: done ? "done" : "wait", at: "" } as const;
   return [
     { name: "Deposit paid", mark: paid ? "done" : "now", at: paid ? (paidAt ? when(paidAt) : "") : "Not yet" },
     {
-      name: "First preview",
+      name: view.version > 1 ? "New preview" : "First preview",
       mark: ready ? "done" : stage === "stopped" ? "stop" : paid ? "now" : "wait",
       at: ready ? (previewAt ? when(previewAt) : "") : stage === "stopped" ? "On hold" : paid ? "Now" : "",
     },
-    { name: "Page accepted", ...(stage === "review" ? ({ mark: "now", at: "Your turn" } as const) : later) },
-    { name: "Second half paid", ...later },
+    {
+      name: "Page accepted",
+      mark: accepted ? "done" : stage === "paused" ? "stop" : ready ? "now" : "wait",
+      at: accepted ? (acceptedAt ? when(acceptedAt) : "") : stage === "paused" ? "Paused" : ready ? "Your turn" : "",
+    },
+    { name: "Second half paid", ...(stage === "accepted" ? ({ mark: "now", at: "Next" } as const) : later) },
     { name: "Files handed over", ...later },
   ];
 }
@@ -25,7 +30,8 @@ function due(view: PortalView): { label: string; value: string } {
   if (view.stage === "unpaid") return { label: "First preview", value: "After your deposit" };
   if (view.stage === "stopped") return { label: "First preview", value: "On hold" };
   if (view.stage === "late") return { label: "First preview", value: "Later than planned" };
-  if (view.previewAt) return { label: "First preview", value: when(view.previewAt) };
+  if (view.stage === "changes") return { label: "New preview", value: "Being made" };
+  if (view.previewAt) return { label: view.version > 1 ? "New preview" : "First preview", value: when(view.previewAt) };
   return { label: "Our aim for the first preview", value: view.dueAt ? when(view.dueAt) : "Being planned" };
 }
 
@@ -75,7 +81,11 @@ export function JobSheet({ view }: { view: PortalView }) {
         </div>
         <div className="flex justify-between gap-4">
           <dt>Final payment {money(view.balanceCents, view.currency)}</dt>
-          <dd className="font-bold">{view.stage === "done" ? "Paid" : "After you accept"}</dd>
+          <dd className="font-bold">{view.stage === "done" ? "Paid" : view.stage === "accepted" ? "Next" : "After you accept"}</dd>
+        </div>
+        <div className="flex justify-between gap-4">
+          <dt>Change rounds left</dt>
+          <dd className="font-bold">{view.stage === "accepted" || view.stage === "done" ? "Closed" : view.roundsLeft}</dd>
         </div>
       </dl>
     </aside>

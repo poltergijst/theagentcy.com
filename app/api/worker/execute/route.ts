@@ -164,15 +164,17 @@ async function finishProject(projectId: string, blocked = false) {
   if (!tasks.length || busy) return;
 
   const failed = tasks.filter((t) => t.status === 'failed').length;
+  const now = new Date().toISOString();
   const { data: moved, error: moveError } = await supabase
     .from('projects')
     .update({
       status: failed ? 'qa_review' : 'client_review',
-      updated_at: new Date().toISOString(),
+      updated_at: now,
+      ...(failed ? {} : { review_started_at: now }),
     })
     .eq('id', projectId)
     .eq('status', 'in_progress')
-    .select('id');
+    .select('id, change_rounds');
   if (moveError) throw moveError;
   if (!moved.length) return; // Another worker already closed it.
 
@@ -181,7 +183,9 @@ async function finishProject(projectId: string, blocked = false) {
     sender_role: 'pm_agent',
     content: failed
       ? "Your page didn't pass our check. It needs a manual check before we can show it to you."
-      : 'The first preview is ready.',
+      : moved[0].change_rounds
+        ? 'The new preview is ready.'
+        : 'The first preview is ready.',
   });
   if (messageError) throw messageError;
 }

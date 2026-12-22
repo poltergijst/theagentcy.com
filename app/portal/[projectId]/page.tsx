@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, use, useEffect, useState } from "react";
+import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
+import { Answer } from "@/components/portal/answer";
 import { when } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
@@ -58,9 +59,30 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
         "It's not good enough to show you yet, so it needs a manual check. You don't need to do anything. What happens next will appear on this page.",
       ];
     case "review":
+      if (view.openRequest) {
+        return [
+          "Not everything fits your job sheet",
+          "We haven't started yet, and this doesn't cost you a change round. Choose how you want to continue.",
+        ];
+      }
       return [
         "Your page is ready for you to check",
         "Try it on your phone and on a computer. Read the dates, prices and claims carefully, because AI can get facts wrong.",
+      ];
+    case "changes":
+      return [
+        "We're working on your changes",
+        `The new preview appears here when it's ready. You have ${view.roundsLeft === 1 ? "1 change round" : `${view.roundsLeft} change rounds`} left after this.`,
+      ];
+    case "paused":
+      return [
+        "Your job is paused",
+        "We haven't heard from you about the preview for a while. You can still look at it below and continue.",
+      ];
+    case "accepted":
+      return [
+        "You accepted the page",
+        "Next is the second half of the payment. The payment link will appear on this page. Until then your page stays a preview for people who have the link.",
       ];
     case "done":
       return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
@@ -74,37 +96,43 @@ function Job({ params }: PortalProps) {
   const [loadedAt, setLoadedAt] = useState("");
   const [problem, setProblem] = useState<"none" | "offline" | "no-access">("none");
 
+  const latest = useRef(0);
+
+  // Only the newest request may change the screen, so a slow old answer can't undo a new one.
+  const refresh = useCallback(async () => {
+    const turn = ++latest.current;
+    let next: "none" | "offline" | "no-access" = "none";
+    let loaded: PortalView | null = null;
+    try {
+      const response = await fetch(`/api/portal/${projectId}`);
+      if (response.status === 404) next = "no-access";
+      else if (!response.ok) next = "offline";
+      else loaded = await response.json();
+    } catch {
+      next = "offline";
+    }
+    if (turn !== latest.current) return;
+    if (loaded) {
+      setView(loaded);
+      setLoadedAt(new Date().toISOString());
+    }
+    setProblem(next);
+  }, [projectId]);
+
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-
     // Waits for each answer before asking again, so a slow server gets no pile of requests.
-    const load = async () => {
-      let next: typeof problem = "none";
-      try {
-        const response = await fetch(`/api/portal/${projectId}`);
-        if (response.status === 404) next = "no-access";
-        else if (!response.ok) next = "offline";
-        else {
-          const latest: PortalView = await response.json();
-          if (!active) return;
-          setView(latest);
-          setLoadedAt(new Date().toISOString());
-        }
-      } catch {
-        next = "offline";
-      }
-      if (!active) return;
-      setProblem(next);
-      if (next !== "no-access") timer = setTimeout(load, POLL_MS);
+    const poll = async () => {
+      await refresh();
+      if (active) timer = setTimeout(poll, POLL_MS);
     };
-
-    void load();
+    void poll();
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [projectId]);
+  }, [refresh]);
 
   if (problem === "no-access") {
     return (
@@ -130,7 +158,7 @@ function Job({ params }: PortalProps) {
   }
 
   const [title, body] = headline(view, backFromStripe);
-  const attention = view.stage === "stopped" || view.stage === "review";
+  const attention = ["stopped", "review", "paused"].includes(view.stage);
 
   return (
     <>
@@ -152,6 +180,9 @@ function Job({ params }: PortalProps) {
               >
                 Go to my job sheet
               </Link>
+            )}
+            {(view.stage === "review" || view.stage === "paused") && (
+              <Answer key={view.version} projectId={projectId} view={view} onChanged={refresh} />
             )}
             {attention && view.contactEmail && (
               <p className="mt-3">

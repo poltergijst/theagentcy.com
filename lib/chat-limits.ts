@@ -23,14 +23,23 @@ function visitorKey(req: NextRequest) {
   return `visitor:${hash}`;
 }
 
+// Judging a change request costs one Gemini call. It has its own count, so that a busy chat never blocks a paid job.
+const CHANGES_PER_DAY = 10;
+
+/** Counts a change request. Returns when to try again if the limit is reached, otherwise null. */
+export const changesBlockedUntil = (projectId: string) =>
+  blockedUntil([[`changes:${projectId}`, CHANGES_PER_DAY, DAY]]);
+
 /** Counts this message. Returns when to try again if a limit is reached, otherwise null. Throws when it cannot count. */
 export async function chatBlockedUntil(req: NextRequest, projectId?: string): Promise<string | null> {
-  const limits: [key: string, max: number, windowSeconds: number][] = [
+  return blockedUntil([
     [visitorKey(req), VISITOR_PER_HOUR, HOUR],
     ...(projectId ? [[`project:${projectId}`, PROJECT_PER_DAY, DAY] as [string, number, number]] : []),
     ['total', TOTAL_PER_DAY, DAY],
-  ];
+  ]);
+}
 
+async function blockedUntil(limits: [key: string, max: number, windowSeconds: number][]): Promise<string | null> {
   // In order, so that a blocked visitor does not use up the shared total.
   for (const [key, max, windowSeconds] of limits) {
     const { data, error } = await getSupabase().rpc('count_usage', {

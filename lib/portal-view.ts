@@ -1,7 +1,7 @@
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
-import { isSiteStep, type SiteStep } from '@/lib/site/steps';
+import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
 
-export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'done';
+export type Stage = 'unpaid' | 'planning' | 'working' | 'late' | 'stopped' | 'review' | 'changes' | 'paused' | 'accepted' | 'done';
 export type Mark = 'done' | 'now' | 'stop' | 'wait';
 
 export type PortalStep = { id: string; title: string; who: string; mark: Mark; text: string };
@@ -19,6 +19,12 @@ export type PortalView = {
   dueAt: string | null;
   previewAt: string | null;
   previewUrl: string | null;
+  /** The version in the preview. The client accepts exactly this one. */
+  version: number;
+  roundsLeft: number;
+  /** A request with changes that don't fit the job sheet. It waits for the client's choice. */
+  openRequest: { id: string; request: string; doable: string[]; outside: { text: string; reason: string }[] } | null;
+  acceptedAt: string | null;
   steps: PortalStep[];
   updates: { id: string; at: string; text: string }[];
   contactEmail: string | null;
@@ -33,7 +39,8 @@ export type PortalRows = {
     scope_json: Json | null;
     quoted_amount_cents: number | null;
     preview_url: string | null;
-    updated_at: string | null;
+    change_rounds: number;
+    review_started_at: string | null;
   };
   tasks: {
     id: string;
@@ -44,6 +51,8 @@ export type PortalRows = {
   }[];
   messages: { id: string; content: string; created_at: string }[];
   paidAt: string | null;
+  requests: { id: string; request: string; items: ChangeItem[]; round: number | null; created_at: string }[];
+  acceptedAt: string | null;
 };
 
 const STEP_WORDS: Record<SiteStep, { title: string; who: string }> = {
@@ -73,13 +82,39 @@ function readable(step: SiteStep, output: Json | null): string {
     .join('\n\n');
 }
 
-function stageOf(status: string, planned: boolean, dueAt: string | null, now: number): Stage {
-  if (status === 'qa_review') return 'stopped';
-  if (status === 'client_review') return 'review';
-  if (status === 'completed') return 'done';
-  if (status !== 'in_progress') return 'unpaid';
-  if (dueAt && now > Date.parse(dueAt)) return 'late';
-  return planned ? 'working' : 'planning';
+function stageOf(project: PortalRows['project'], planned: boolean, dueAt: string | null, now: number): Stage {
+  switch (project.status) {
+    case 'qa_review':
+      return 'stopped';
+    case 'client_review': {
+      const since = project.review_started_at;
+      return since && now - Date.parse(since) > PROMISES.pauseAfterDays * 86_400_000 ? 'paused' : 'review';
+    }
+    case 'accepted':
+      return 'accepted';
+    case 'completed':
+      return 'done';
+    case 'in_progress':
+      if (project.change_rounds > 0) return 'changes';
+      if (dueAt && now > Date.parse(dueAt)) return 'late';
+      return planned ? 'working' : 'planning';
+    default:
+      return 'unpaid';
+  }
+}
+
+/** The newest request since this preview, when it still needs a choice from the client. */
+function toOpenRequest(requests: PortalRows['requests'], rounds: number, since: string | null): PortalView['openRequest'] {
+  const last = requests.at(-1);
+  // A round above the project's own means that starting it broke off, so the client can try again.
+  const open = last && (last.round === null || last.round > rounds) && last.items.some((i) => !i.fits);
+  if (!open || (since && Date.parse(last.created_at) < Date.parse(since))) return null;
+  return {
+    id: last.id,
+    request: last.request,
+    doable: last.items.filter((i) => i.fits).map((i) => i.text),
+    outside: last.items.filter((i) => !i.fits).map(({ text, reason }) => ({ text, reason })),
+  };
 }
 
 function toSteps(tasks: PortalRows['tasks'], stage: Stage): PortalStep[] {
@@ -98,10 +133,10 @@ function httpsUrl(value: string | null) {
   return value && URL.canParse(value) && new URL(value).protocol === 'https:' ? value : null;
 }
 
-export function toPortalView({ project, tasks, messages, paidAt }: PortalRows, now = Date.now()): PortalView {
+export function toPortalView({ project, tasks, messages, paidAt, requests, acceptedAt }: PortalRows, now = Date.now()): PortalView {
   const dueAt = paidAt && new Date(Date.parse(paidAt) + PROMISES.previewHours * 3_600_000).toISOString();
-  const stage = stageOf(project.status, tasks.length > 0, dueAt, now);
-  const ready = stage === 'review' || stage === 'done';
+  const stage = stageOf(project, tasks.length > 0, dueAt, now);
+  const ready = ['review', 'paused', 'accepted', 'done'].includes(stage);
   const total = project.quoted_amount_cents ?? 0;
   const deposit = depositCents(total);
 
@@ -115,8 +150,12 @@ export function toPortalView({ project, tasks, messages, paidAt }: PortalRows, n
     currency: CURRENCY,
     paidAt,
     dueAt,
-    previewAt: ready ? project.updated_at : null,
+    previewAt: ready ? project.review_started_at : null,
     previewUrl: ready ? httpsUrl(project.preview_url) : null,
+    version: project.change_rounds + 1,
+    roundsLeft: Math.max(0, PROMISES.changeRounds - project.change_rounds),
+    openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,
+    acceptedAt,
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
     contactEmail: PROMISES.contactEmail,
