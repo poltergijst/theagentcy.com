@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { OwnerView } from "@/app/api/owner/route";
-import { money } from "@/components/format";
+import { day, money } from "@/components/format";
 
 const FIELD = "rounded-md border-[1.5px] border-ink bg-white px-3.5";
 const BUTTON = "min-h-13 cursor-pointer rounded-md border-[1.5px] border-ink bg-white px-5.5 font-semibold disabled:cursor-wait disabled:opacity-60";
@@ -87,8 +87,18 @@ export default function OwnerPage() {
             <p className="text-lg">
               <strong>{STATUS[view.status] ?? view.status}</strong>
               {view.onHold && ", on hold"}
-              {view.refundAsked && !view.ended && ". The client asks for a full refund"}
             </p>
+            {view.refundAskedAt && view.refundDueAt && !view.ended && (
+              <div className="rounded-[3px] bg-turn px-5 py-4">
+                <strong>The client asks for a full refund</strong>
+                <ul className="mt-2 list-disc pl-5">
+                  {view.paidWorkAt && <li>The work started on {day(view.paidWorkAt)}.</li>}
+                  <li>The client asked on {day(view.refundAskedAt)}.</li>
+                  <li>{view.hadPreview ? "The client did have a preview." : "The client never had a preview."}</li>
+                  <li>Send {amount} back by {day(view.refundDueAt)}.</li>
+                </ul>
+              </div>
+            )}
             {view.reason && <p className="rounded-[3px] bg-turn px-5 py-4 break-words whitespace-pre-line">{view.reason}</p>}
             {view.pageUrl && (
               <a href={view.pageUrl} target="_blank" rel="noreferrer" className="self-start font-semibold underline">

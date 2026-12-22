@@ -1,4 +1,4 @@
-import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
+import { CURRENCY, PROMISES, depositCents, refundDueAt } from '@/lib/offer';
 import { emailConfigured } from '@/lib/email';
 import { addWorkingDays } from '@/lib/working-days';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
@@ -31,6 +31,8 @@ export type PortalView = {
   acceptedAt: string | null;
   /** The first preview took too long, so the client may ask for the deposit back. */
   canAskRefund: boolean;
+  /** The date by which we send the refund that the client asked for. */
+  refundDueAt: string | null;
   steps: PortalStep[];
   updates: { id: string; at: string; text: string }[];
   contactEmail: string | null;
@@ -201,6 +203,7 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,
     acceptedAt,
     canAskRefund: canAskRefund(project, now),
+    refundDueAt: stage === 'refund' && project.refund_requested_at ? refundDueAt(project.refund_requested_at) : null,
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
     contactEmail: PROMISES.contactEmail,

@@ -8,6 +8,8 @@ export const PROMISES = {
   previewHours: 48,
   /** Working days without a first preview after which a client can ask for a full refund. A lawyer still has to confirm it. Null removes the choice. */
   refundAfterWorkingDays: 5 as number | null,
+  /** Days after a request within which that refund is sent. A lawyer still has to confirm it. */
+  refundWithinDays: 14,
   /** Where clients can reach a person. Nothing is shown while this is null. */
   contactEmail: null as string | null,
   /** The client must confirm this before paying. Null removes the question. */
@@ -56,3 +58,7 @@ export function isAvailable(track: unknown): track is ServiceTrack {
 const tracks = Object.keys(SERVICES) as ServiceTrack[];
 export const availableTracks = tracks.filter((t) => SERVICES[t].available);
 export const unavailableTracks = tracks.filter((t) => !SERVICES[t].available);
+
+/** The last day to send a refund that the client asked for. */
+export const refundDueAt = (askedAt: string) =>
+  new Date(Date.parse(askedAt) + PROMISES.refundWithinDays * 86_400_000).toISOString();

@@ -2,7 +2,7 @@ import { NextResponse, after, type NextRequest } from 'next/server';
 import { askForJson } from '@/lib/agents/ask';
 import { MAX_MESSAGE_LENGTH, changesBlockedUntil } from '@/lib/chat-limits';
 import { alertOwner } from '@/lib/email';
-import { PROMISES } from '@/lib/offer';
+import { PROMISES, refundDueAt } from '@/lib/offer';
 import { canAskRefund } from '@/lib/portal-view';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
@@ -198,7 +198,7 @@ async function askForRefund(project: Project) {
   await alertOwner(
     `refund-asked/${project.id}`,
     'A client asks for a full refund',
-    `There was no first preview within ${PROMISES.refundAfterWorkingDays} working days, so the client may have the whole deposit back. The work has stopped.`,
+    `There was no first preview within ${PROMISES.refundAfterWorkingDays} working days, so the client may have the whole deposit back. The work has stopped. Send the refund by ${refundDueAt(now).slice(0, 10)}.`,
     project.id
   );
   return NextResponse.json({ status: 'asked' });

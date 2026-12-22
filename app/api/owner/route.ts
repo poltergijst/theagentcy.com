@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
 import { setHold } from '@/lib/hold';
-import { CURRENCY, depositCents } from '@/lib/offer';
+import { CURRENCY, depositCents, refundDueAt } from '@/lib/offer';
 import { deleteJob, exportJob, findJobs, type DeleteResult } from '@/lib/person-data';
 import { OPEN_STATUSES } from '@/lib/quote';
 import { refundDeposit } from '@/lib/refunds';
@@ -18,7 +18,11 @@ export type OwnerView = {
   status: string;
   onHold: boolean;
   ended: boolean;
-  refundAsked: boolean;
+  /** The facts to check when the client asks for a refund. */
+  paidWorkAt: string | null;
+  refundAskedAt: string | null;
+  refundDueAt: string | null;
+  hadPreview: boolean;
   reason: string;
   pageUrl: string | null;
   canRetry: boolean;
@@ -100,7 +104,7 @@ export async function POST(req: NextRequest) {
 async function load(projectId: string) {
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at')
+    .select('id, status, scope_json, quoted_amount_cents, stripe_session_id, on_hold, ended_at, preview_url, refund_requested_at, work_started_at, review_started_at')
     .eq('id', projectId);
   if (error) throw error;
   return data[0] ?? null;
@@ -118,7 +122,10 @@ async function show(projectId: string) {
     status: project.status,
     onHold: project.on_hold,
     ended: Boolean(project.ended_at),
-    refundAsked: Boolean(project.refund_requested_at),
+    paidWorkAt: project.work_started_at,
+    refundAskedAt: project.refund_requested_at,
+    refundDueAt: project.refund_requested_at && refundDueAt(project.refund_requested_at),
+    hadPreview: Boolean(project.review_started_at),
     reason: stopped ? stopReason(tasks) : '',
     pageUrl: page ?? project.preview_url,
     canRetry: stopped && !project.on_hold && !project.refund_requested_at,

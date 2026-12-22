@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { AccessForm } from "@/components/access-form";
 import { Answer } from "@/components/portal/answer";
-import { when } from "@/components/format";
+import { when, day } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
 import { Refund } from "@/components/portal/refund";
@@ -112,8 +112,8 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
       ];
     case "refund":
       return [
-        "You asked for a refund",
-        "We've stopped the work. A person has to approve the refund, and this page shows when that's done.",
+        "We got your refund request",
+        `We've stopped the work. We check your request and send your whole deposit back${view.refundDueAt ? ` by ${day(view.refundDueAt)}` : ""}. This page shows when that's done.`,
       ];
     case "ended":
       return ["This job has ended", "We've stopped all work on it, and you don't need to do anything."];
@@ -222,7 +222,7 @@ function Job({ params }: PortalProps) {
               <Answer key={view.version} projectId={projectId} view={view} onChanged={refresh} />
             )}
             {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={refresh} />}
-            {attention && view.contactEmail && (
+            {(attention || view.stage === "refund") && view.contactEmail && (
               <p className="mt-3">
                 Questions? Write to{" "}
                 <a href={`mailto:${view.contactEmail}`} className="font-semibold underline">
