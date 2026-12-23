@@ -54,6 +54,7 @@ export function Order() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState<string | null>(null);
   const [trouble, setTrouble] = useState<Trouble>(null);
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [started, setStarted] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -115,6 +116,7 @@ export function Order() {
     setDraft("");
     setTrouble(null);
     setCancelled(false);
+    setNotice(null);
     const giveBack = (next: Trouble) => {
       setDraft(message);
       setTrouble(next);
@@ -152,12 +154,13 @@ export function Order() {
     setProjectId(null);
     setMessages([]);
     setSheet(EMPTY);
+    setNotice(null);
     setStarted(false);
   };
 
-  const refused = (hasStarted: boolean) => {
+  const refused = (hasStarted: boolean, text: string) => {
     if (hasStarted) moveOn();
-    else if (projectId) load(projectId).catch(() => setTrouble({ kind: "refused", text: "Reload the page to see your latest job sheet." }));
+    else if (projectId) load(projectId).then(() => setNotice({ text })).catch(() => setTrouble({ kind: "refused", text: "Reload the page to see your latest job sheet." }));
   };
 
   if (started && projectId) {
@@ -312,7 +315,7 @@ export function Order() {
             <p className="text-sm text-quiet">Don&apos;t share passwords or other people&apos;s personal details.</p>
           </form>
         </section>
-        <JobSheet sheet={sheet} projectId={projectId} onRefused={refused} />
+        <JobSheet sheet={sheet} projectId={projectId} onRefused={refused} notice={notice} />
       </div>
     </>
   );

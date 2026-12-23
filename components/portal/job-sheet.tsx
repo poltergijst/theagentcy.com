@@ -127,7 +127,7 @@ export function JobSheet({ view, client }: JobSheetProps) {
       {list("You receive", view.deliverables, "border-b-[1.5px]")}
       {list("Always included", view.included, "border-b-[1.5px]")}
       {list("Not included", view.excluded, "border-b-2 border-dashed")}
-      <dl className="flex flex-col gap-1 px-5 pt-3.5 pb-4.5">
+      <dl className="flex flex-col gap-1 px-5 pt-3.5">
         <div className="flex justify-between gap-4">
           <dt>Deposit {money(view.depositCents, view.currency)}</dt>
           <dd className="font-bold">{view.stage === "unpaid" ? "Not paid yet" : view.refunded ? "Refunded" : view.stage === "refund" ? "To be sent back" : "Paid"}</dd>
@@ -140,8 +140,8 @@ export function JobSheet({ view, client }: JobSheetProps) {
           <dt>Change rounds left</dt>
           <dd className="font-bold">{["accepted", "done", "ended", "refund"].includes(view.stage) ? "Closed" : view.roundsLeft}</dd>
         </div>
-        <div className="mt-1 text-sm">Both payments are without VAT.</div>
       </dl>
+      <p className="px-5 pt-2 pb-4.5 text-sm">Both payments are without VAT.</p>
     </aside>
   );
 }

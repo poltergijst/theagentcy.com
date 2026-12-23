@@ -145,33 +145,16 @@ function OwnerJob({ view, busy, note, setNote, confirming, setConfirming, run }:
   // Pink shows what the owner has to decide. Everything else stands apart, below it.
   const deciding = refundAsked || view.canRetry || view.canDeliver;
 
-  // "Cancel" comes first, so a double click can't refund anything.
-  const refund = view.canRefund &&
-    (confirming ? (
-      <div role="group" aria-label="Confirm the refund" className="w-full rounded-[3px] border-[1.5px] border-ink bg-white p-4.5">
-        <p tabIndex={-1} ref={(question) => question?.focus()} className="max-w-[600px] font-semibold outline-none">
-          This pays {amount} back to the client and ends the job. You can&apos;t undo it.
-        </p>
-        <p className="mt-2 max-w-[600px]">The client gets an email about it, if there is an address. It doesn&apos;t make a credit note yet.</p>
-        <div className="mt-3.5 flex flex-wrap gap-2.5">
-          <button type="button" className={BUTTON} onClick={() => !busy && setConfirming(false)}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            aria-disabled={busy}
-            className={MAIN}
-            onClick={() => run({ action: "refund", amountCents: view.depositCents }, "The deposit is refunded, and the job has ended.")}
-          >
-            Refund {amount} and end the job
-          </button>
-        </div>
-      </div>
-    ) : (
-      <button type="button" aria-disabled={busy} className={refundAsked ? MAIN : BUTTON} onClick={() => !busy && setConfirming(true)}>
-        Refund {amount}
-      </button>
-    ));
+  const refund = view.canRefund && (
+    <Refund
+      amount={amount}
+      main={refundAsked}
+      busy={busy}
+      confirming={confirming}
+      setConfirming={setConfirming}
+      onYes={() => run({ action: "refund", amountCents: view.depositCents }, "The deposit is refunded, and the job has ended.")}
+    />
+  );
 
   return (
     <div className="flex flex-wrap items-start gap-x-10 gap-y-8">
@@ -215,7 +198,7 @@ function OwnerJob({ view, busy, note, setNote, confirming, setConfirming, run }:
           {view.canRetry && (
             <label className="mt-4.5 flex flex-col gap-1">
               <span className="font-semibold">Note for the agents (optional)</span>
-              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={4000} className={`py-2.5 ${FIELD}`} />
+              <textarea id="note" value={note} onChange={(e) => setNote(e.target.value)} rows={3} maxLength={4000} className={`py-2.5 ${FIELD}`} />
             </label>
           )}
           <div className="mt-4.5 flex flex-wrap gap-2.5 empty:hidden">
@@ -260,6 +243,54 @@ function OwnerJob({ view, busy, note, setNote, confirming, setConfirming, run }:
         )}
       </div>
       <JobSheet view={view.sheet} client={view.client} />
+    </div>
+  );
+}
+
+type RefundProps = {
+  amount: string;
+  /** Whether this is what the owner has to decide now. */
+  main: boolean;
+  busy: boolean;
+  confirming: boolean;
+  setConfirming: (confirming: boolean) => void;
+  onYes: () => void;
+};
+
+function Refund({ amount, main, busy, confirming, setConfirming, onYes }: RefundProps) {
+  // The keyboard moves to the question once, when it opens, and back to the button after "Cancel".
+  const question = useRef<HTMLParagraphElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const choose = (next: boolean) => {
+    if (busy) return;
+    setConfirming(next);
+    setTimeout(() => (next ? question : button).current?.focus());
+  };
+
+  if (!confirming) {
+    return (
+      <button ref={button} type="button" aria-disabled={busy} className={main ? MAIN : BUTTON} onClick={() => choose(true)}>
+        Refund {amount}
+      </button>
+    );
+  }
+  return (
+    <div role="group" aria-label="Confirm the refund" className="w-full rounded-[3px] border-[1.5px] border-ink bg-white p-4.5">
+      <p ref={question} tabIndex={-1} className="max-w-[600px] font-semibold outline-none">
+        This pays {amount} back to the client and ends the job. You can&apos;t undo it.
+      </p>
+      <p className="mt-2 max-w-[600px]">
+        The client gets an email about it, if there is an address. It doesn&apos;t make a credit note yet.
+      </p>
+      <div className="mt-3.5 flex flex-wrap gap-2.5">
+        {/* "Cancel" comes first, so a double click can't refund anything. */}
+        <button type="button" className={BUTTON} onClick={() => choose(false)}>
+          Cancel
+        </button>
+        <button type="button" aria-disabled={busy} className={MAIN} onClick={onYes}>
+          Refund {amount} and end the job
+        </button>
+      </div>
     </div>
   );
 }

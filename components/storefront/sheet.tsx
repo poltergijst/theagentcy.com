@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { money } from "@/components/format";
 import { PROMISES, REFUND_NOTE, SERVICES } from "@/lib/offer";
 import type { Buyer, Sheet } from "@/lib/quote";
@@ -8,9 +8,14 @@ import type { Buyer, Sheet } from "@/lib/quote";
 const ROW = "border-b-[1.5px] border-ink px-5 pt-2.5 pb-3";
 const BIG = "text-[2rem] leading-[2.375rem] font-bold [font-stretch:82%]";
 
-type SheetProps = { sheet: Sheet; projectId: string | null; onRefused: (started: boolean) => void };
+type SheetProps = { sheet: Sheet; projectId: string | null; onRefused: (started: boolean, reason: string) => void };
 
-export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
+/** `notice` says why the sheet is suddenly another one. It takes the keyboard, because the form it was in is new. */
+export function JobSheet({ sheet, projectId, onRefused, notice }: SheetProps & { notice: { text: string } | null }) {
+  // Kept here, so that a new quote doesn't throw away what the client filled in.
+  const [buyer, setBuyer] = useState<Buyer>({ name: "", address: "", number: "", email: "" });
+  const noticed = useRef<HTMLParagraphElement>(null);
+  useEffect(() => noticed.current?.focus(), [notice]);
   const { quoteId, facts, deliverables } = sheet;
   const list = (label: string, items: string[], className = "") => (
     <div className={`${ROW} ${className}`}>
@@ -36,6 +41,11 @@ export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
           {quoteId ? "Ready for you to accept" : sheet.job ? "Being filled in" : "Nothing agreed yet"}
         </span>
       </div>
+      {notice && (
+        <p ref={noticed} tabIndex={-1} role="alert" className="bg-turn px-5 py-3.5 font-semibold outline-none">
+          {notice.text}
+        </p>
+      )}
       <div className="min-h-[3.875rem] border-b-[1.5px] border-ink px-5 pt-3.5 pb-4">
         <div className="text-sm">Job</div>
         <div
@@ -72,8 +82,16 @@ export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
         {list("Not included", PROMISES.excluded, quoteId && facts.length > 0 !== deliverables.length > 0 ? "md:col-span-2" : "")}
       </div>
       {quoteId && projectId ? (
-        // A new quote starts with empty boxes, because it has to be accepted again.
-        <Accept key={quoteId} sheet={sheet} quoteId={quoteId} projectId={projectId} onRefused={onRefused} />
+        // A new quote starts with the boxes unticked, because it has to be accepted again.
+        <Accept
+          key={quoteId}
+          sheet={sheet}
+          quoteId={quoteId}
+          projectId={projectId}
+          buyer={buyer}
+          setBuyer={setBuyer}
+          onRefused={onRefused}
+        />
       ) : (
         <p className="px-5 pt-4 pb-5 text-[0.9375rem]">
           The rest fills in while you talk. You pay nothing until it&apos;s complete and you agree with it.
@@ -83,10 +101,11 @@ export function JobSheet({ sheet, projectId, onRefused }: SheetProps) {
   );
 }
 
-function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId: string; projectId: string }) {
+type AcceptProps = SheetProps & { quoteId: string; projectId: string; buyer: Buyer; setBuyer: (buyer: Buyer) => void };
+
+function Accept({ sheet, quoteId, projectId, buyer, setBuyer, onRefused }: AcceptProps) {
   const [agreed, setAgreed] = useState(false);
   const [buyerConfirmed, setBuyerConfirmed] = useState(false);
-  const [buyer, setBuyer] = useState<Buyer>({ name: "", address: "", number: "", email: "" });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [checked, setChecked] = useState(false);
@@ -126,7 +145,7 @@ function Accept({ sheet, quoteId, projectId, onRefused }: SheetProps & { quoteId
         return;
       }
       setProblem(result.error);
-      if (result.changed || result.started) onRefused(Boolean(result.started));
+      if (result.changed || result.started) onRefused(Boolean(result.started), result.error);
     } catch {
       setProblem("We couldn't open the payment page. Nothing was charged. Please try again.");
     }

@@ -203,6 +203,8 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
   const paidAt = payments.find((p) => ['started', 'already_started'].includes(p.outcome))?.created_at ?? null;
   const dueAt = paidAt && new Date(Date.parse(paidAt) + PROMISES.previewHours * 3_600_000).toISOString();
   const stage = stageOf(project, tasks.length > 0, dueAt, now);
+  // Only the payment for this job sheet. Another payment can be refunded while the job goes on.
+  const refunded = payments.some((p) => p.outcome === 'refunded' && p.session_id === project.stripe_session_id);
   const version = shownVersion(project);
   const ready = version !== null && stage !== 'held';
   const total = project.quoted_amount_cents ?? 0;
@@ -240,8 +242,8 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
       PROMISES.refundAfterWorkingDays !== null
         ? addWorkingDays(project.deposit_received_at, PROMISES.refundAfterWorkingDays).toISOString()
         : null,
-    refunded: payments.some((p) => p.outcome === 'refunded'),
-    refundedAt: messages.findLast((m) => m.content === REFUNDED)?.created_at ?? null,
+    refunded,
+    refundedAt: (refunded && messages.findLast((m) => m.content === REFUNDED)?.created_at) || null,
     refundDueAt: stage === 'refund' && project.refund_requested_at ? refundDueAt(project.refund_requested_at) : null,
     steps: toSteps(tasks, stage),
     updates: messages.map((m) => ({ id: m.id, at: m.created_at, text: m.content })).reverse(),
