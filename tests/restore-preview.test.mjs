@@ -1,0 +1,28 @@
+import { answer, check, control, make, patch, portal, readState, session, until } from './support/client.mjs';
+
+const i = await make();
+check('no preview check while working', (await answer(i, 'preview')).status === 409);
+let v = await until(i, ['review', 'stopped']);
+const u1 = v.previewUrl, host = new URL(u1).hostname;
+const n = async () => (await readState()).published.length;
+const n0 = await n();
+check('working preview stays', (await answer(i, 'preview')).body.status === 'ok' && await n() === n0);
+await control({ hostDown: host });
+check('host trouble publishes nothing', (await answer(i, 'preview')).body.status === 'ok' && await n() === n0);
+await control({ hostDown: '' });
+await patch('projects', 'id=eq.' + i, { review_started_at: new Date(Date.now() - 40 * 864e5).toISOString() });
+await control({ hostsGone: [host] });
+let r = await answer(i, 'preview');
+v = await portal(i);
+const d = await readState();
+const last = d.published.at(-1), first = d.published.at(-2);
+check('deleted preview comes back during a pause', r.body.status === 'restored' && v.stage === 'paused' && v.previewUrl && v.previewUrl !== u1, [r, v]);
+check('exactly the same files', JSON.stringify(last.files) === JSON.stringify(first.files) && last.draft === true);
+check('version keeps the new address', d.db.site_versions.find(x => x.project_id === i).preview_url === v.previewUrl);
+await answer(i, 'resume');
+await answer(i, 'accept', { version: 1 });
+check('also works after acceptance', (await answer(i, 'preview')).body.status === 'ok');
+const own = session.cookie;
+session.cookie = '';
+check('a stranger can not ask', (await answer(i, 'preview')).status === 404);
+session.cookie = own;
