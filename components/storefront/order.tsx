@@ -56,19 +56,19 @@ export function Order() {
   const [trouble, setTrouble] = useState<Trouble>(null);
   const [notice, setNotice] = useState<{ text: string } | null>(null);
   const [cancelled, setCancelled] = useState(false);
-  const [started, setStarted] = useState(false);
+  // "now" means that the job turned out to be paid while the client was using the chat or the form.
+  const [started, setStarted] = useState<"before" | "now" | null>(null);
   const [loading, setLoading] = useState(true);
   const input = useRef<HTMLTextAreaElement>(null);
   const newest = useRef<HTMLLIElement>(null);
   const moved = useRef<HTMLHeadingElement>(null);
 
-  // The chat is replaced by a link to the job, so the keyboard goes there too.
-  const moveOn = () => {
-    setStarted(true);
-    setTimeout(() => moved.current?.focus());
-  };
+  // The chat is then replaced by a link to the job, so the keyboard goes there too.
+  useEffect(() => {
+    if (started === "now") moved.current?.focus();
+  }, [started]);
 
-  const load = async (id: string, isActive = () => true) => {
+  const load = async (id: string, startedWhen: "before" | "now", isActive = () => true) => {
     const response = await fetch(`/api/chat?projectId=${encodeURIComponent(id)}`);
     if (!isActive()) return false;
     if (response.status === 404) {
@@ -81,7 +81,7 @@ export function Order() {
     setProjectId(id);
     setMessages(chat.messages);
     setSheet(chat.sheet);
-    setStarted(chat.started);
+    setStarted(chat.started ? startedWhen : null);
     store(id);
     return !chat.started;
   };
@@ -92,7 +92,7 @@ export function Order() {
       const address = new URLSearchParams(window.location.search);
       const id = address.get("project") ?? stored();
       try {
-        const open = id ? await load(id, () => active) : false;
+        const open = id ? await load(id, "before", () => active) : false;
         if (active && open && address.has("cancelled")) setCancelled(true);
       } catch {
         if (active) {
@@ -138,7 +138,7 @@ export function Order() {
         ]);
         setSheet(result.sheet);
         setTimeout(() => newest.current?.scrollIntoView({ block: "nearest" }));
-      } else if (result.started) moveOn();
+      } else if (result.started) setStarted("now");
       else if (response.status === 429) giveBack({ kind: "limit", retryAt: result.retryAt, everyone: result.everyone });
       else if (response.status < 500) giveBack({ kind: "refused", text: result.error });
       else giveBack({ kind: "unsent" });
@@ -155,12 +155,12 @@ export function Order() {
     setMessages([]);
     setSheet(EMPTY);
     setNotice(null);
-    setStarted(false);
+    setStarted(null);
   };
 
   const refused = (hasStarted: boolean, text: string) => {
-    if (hasStarted) moveOn();
-    else if (projectId) load(projectId).then(() => setNotice({ text })).catch(() => setTrouble({ kind: "refused", text: "Reload the page to see your latest job sheet." }));
+    if (hasStarted) setStarted("now");
+    else if (projectId) load(projectId, "now").then(() => setNotice({ text })).catch(() => setTrouble({ kind: "refused", text: "Reload the page to see your latest job sheet." }));
   };
 
   if (started && projectId) {
