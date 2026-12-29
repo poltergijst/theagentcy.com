@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
 import { AccessForm } from "@/components/access-form";
+import { BRAND } from "@/lib/offer";
 
 /** The link in an email leads here. It needs a click, because some mail programs open every link to scan it. */
 const onHash = (changed: () => void) => {
@@ -38,7 +39,7 @@ export default function OpenJob() {
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto max-w-[1184px] px-4 py-3 md:px-8">
         <Link href="/" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
-          the agentcy
+          {BRAND}
         </Link>
       </header>
       <main className="mx-auto max-w-[1184px] px-4 pt-3 pb-18 md:px-8 md:pt-7">

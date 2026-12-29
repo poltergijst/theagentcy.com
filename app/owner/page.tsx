@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { PROMISES } from "@/lib/offer";
+import { BRAND, PROMISES } from "@/lib/offer";
 import type { OwnerView } from "@/app/api/owner/route";
 import { day, money } from "@/components/format";
 import { JobSheet } from "@/components/portal/job-sheet";
@@ -66,7 +66,7 @@ export default function OwnerPage() {
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto flex max-w-[1184px] flex-wrap items-center justify-between gap-x-6 px-4 py-3 md:px-8">
         <Link href="/" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
-          the agentcy
+          {BRAND}
         </Link>
         <span className="leading-11 font-semibold">Owner page</span>
       </header>

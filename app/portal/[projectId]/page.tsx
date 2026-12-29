@@ -10,7 +10,7 @@ import { JobSheet, due } from "@/components/portal/job-sheet";
 import { Preview } from "@/components/portal/preview";
 import { Refund } from "@/components/portal/refund";
 import { Steps } from "@/components/portal/steps";
-import { PROMISES } from "@/lib/offer";
+import { BRAND, BRAND_TITLE, PROMISES } from "@/lib/offer";
 import type { PortalView } from "@/lib/portal-view";
 
 const POLL_MS = 5000;
@@ -23,7 +23,7 @@ export default function ClientPortal({ params }: PortalProps) {
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto max-w-[1184px] px-4 py-3 md:px-8">
         <Link href="/" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
-          the agentcy
+          {BRAND}
         </Link>
       </header>
       <main className="mx-auto max-w-[1184px] px-4 pt-3 pb-18 md:px-8 md:pt-7">
@@ -214,7 +214,7 @@ function Job({ params }: PortalProps) {
   const [title, body] = view ? headline(view, backFromStripe) : ["", ""];
   const tab = problem === "no-access" ? "We can't open this job here" : view && `${title}, job ${view.jobNumber}`;
   useEffect(() => {
-    if (tab) document.title = `${tab} | The agentcy`;
+    if (tab) document.title = `${tab} | ${BRAND_TITLE}`;
   }, [tab]);
 
   if (problem === "no-access") {

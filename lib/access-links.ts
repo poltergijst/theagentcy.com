@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { emailClient } from '@/lib/email';
+import { BRAND } from '@/lib/offer';
 import { OPEN_STATUSES } from '@/lib/quote';
 import { getSupabase } from '@/lib/supabase';
 
@@ -39,7 +40,7 @@ export async function sendAccessLinks(email: string) {
   });
   await emailClient(email, {
     key: `access/${hash(links[0].token)}`,
-    subject: 'Open your job at the agentcy',
+    subject: `Open your job at ${BRAND}`,
     projectId: projects[0].id,
     text: [
       `You asked for a link to your job. Each link works once, for ${MINUTES} minutes.`,

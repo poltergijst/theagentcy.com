@@ -4,14 +4,14 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { JobSheet } from "@/components/storefront/sheet";
 import { when } from "@/components/format";
-import { CURRENCY, PROMISES } from "@/lib/offer";
+import { BRAND, CURRENCY, PROMISES } from "@/lib/offer";
 import type { Sheet } from "@/lib/quote";
 
 type Message = { role: string; content: string };
 type Trouble = { kind: "unsent" } | { kind: "limit"; retryAt: string; everyone: boolean } | { kind: "refused"; text: string } | null;
 
 const STORED_JOB = "agentcy_job";
-const GREETING = "Hi, I'm the agentcy's sales agent, and I'm an AI. What should your page do for your business?";
+const GREETING = `Hi, I'm ${BRAND}'s sales agent, and I'm an AI. What should your page do for your business?`;
 const STARTERS = [
   ["Get bookings", "I need a landing page that gets bookings for "],
   ["Launch a product", "I need a landing page to launch "],

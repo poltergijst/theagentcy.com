@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { money } from "@/components/format";
 import { Order } from "@/components/storefront/order";
-import { CURRENCY, PROMISES, REFUND_NOTE, SERVICES } from "@/lib/offer";
+import { BRAND, CURRENCY, PROMISES, REFUND_NOTE, SERVICES } from "@/lib/offer";
 
 const H2 = "text-[1.625rem] md:text-[2.125rem] leading-[1.1] font-bold tracking-[-0.02em] [font-stretch:112%]";
 const H3 = "text-[1.1875rem] font-bold";
@@ -34,7 +34,7 @@ export default function Storefront() {
     <div className="min-h-screen bg-paper font-sheet text-base leading-normal text-ink">
       <header className="mx-auto flex max-w-[1184px] flex-wrap items-center justify-between gap-x-6 px-4 py-3 md:px-8">
         <a href="#top" className="inline-block text-2xl leading-11 font-bold tracking-[-0.02em] [font-stretch:112%]">
-          the agentcy
+          {BRAND}
         </a>
         <nav aria-label="Main" className="flex flex-wrap gap-x-6 font-medium">
           <a href="#prices" className="leading-11">

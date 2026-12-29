@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { BRAND_TITLE } from "@/lib/offer";
 
 export const metadata: Metadata = {
-  title: "Owner | The agentcy",
+  title: `Owner | ${BRAND_TITLE}`,
   robots: { index: false },
 };
 

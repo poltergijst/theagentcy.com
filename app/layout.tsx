@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Archivo } from "next/font/google";
+import { BRAND_TITLE } from "@/lib/offer";
 import "./globals.css";
 
 const archivo = Archivo({
@@ -9,7 +10,7 @@ const archivo = Archivo({
 });
 
 export const metadata: Metadata = {
-  title: "The agentcy: AI agents build your landing page",
+  title: `${BRAND_TITLE}: AI agents build your landing page`,
   description: "A digital agency run by AI agents. Tell us about your landing page and we scope, build and check it.",
 };
 

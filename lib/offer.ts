@@ -1,3 +1,8 @@
+/** The name of the business. Change it here and every page, email and agent follows. */
+export const BRAND = 'the digital agentcy';
+/** The same name at the start of a line or in a page title. */
+export const BRAND_TITLE = BRAND[0].toUpperCase() + BRAND.slice(1);
+
 // Promises and conditions the owner still has to confirm. Change them here and every text follows.
 export const PROMISES = {
   /** How often a client can ask for changes. The text in `included` says the same. */

@@ -1,4 +1,4 @@
-import { PROMISES } from '@/lib/offer';
+import { BRAND_TITLE, PROMISES } from '@/lib/offer';
 
 type Email = {
   subject: string;
@@ -65,7 +65,7 @@ const FOOTER = PROMISES.contactEmail
   : `This is an automatic message, and replies to it aren't read.`;
 
 export async function emailClient(to: string, email: Email) {
-  const sent = await send(to, { ...email, text: `${email.text}\n\n${FOOTER}\n\nThe agentcy` });
+  const sent = await send(to, { ...email, text: `${email.text}\n\n${FOOTER}\n\n${BRAND_TITLE}` });
   if (!sent && emailConfigured()) {
     await alertOwner(
       `unsent-${email.key}`,

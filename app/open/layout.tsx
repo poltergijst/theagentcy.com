@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { BRAND_TITLE } from "@/lib/offer";
 
 export const metadata: Metadata = {
-  title: "Open your job | The agentcy",
+  title: `Open your job | ${BRAND_TITLE}`,
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
