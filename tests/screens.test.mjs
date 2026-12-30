@@ -268,6 +268,9 @@ async function paidElsewhere() {
   await moved('"Send"');
   await open(`/?project=${id}`, 'Your job has its own page');
   check('already paid: opening the page leaves the keyboard alone', (await focused()).startsWith('BODY|'), await focused());
+  await press('Start a new job');
+  const empty = await run(() => document.querySelectorAll('[role=log] li').length === 1);
+  check('new job: an empty chat, with the keyboard in the message field', empty && (await focused()) === 'TEXTAREA|message', await focused());
   await run(() => localStorage.clear());
 }
 

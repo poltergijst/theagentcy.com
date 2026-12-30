@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { JobSheet } from "@/components/storefront/sheet";
 import { when } from "@/components/format";
 import { BRAND, CURRENCY, PROMISES } from "@/lib/offer";
@@ -151,11 +152,15 @@ export function Order() {
   const startNew = () => {
     store(null);
     window.history.replaceState(null, "", "/");
-    setProjectId(null);
-    setMessages([]);
-    setSheet(EMPTY);
-    setNotice(null);
-    setStarted(null);
+    // The chat has to be on the page before its message field can take the keyboard.
+    flushSync(() => {
+      setProjectId(null);
+      setMessages([]);
+      setSheet(EMPTY);
+      setNotice(null);
+      setStarted(null);
+    });
+    input.current?.focus();
   };
 
   const refused = (hasStarted: boolean, text: string) => {
