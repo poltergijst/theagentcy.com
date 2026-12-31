@@ -15,10 +15,11 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
  * Each group in a lane starts with empty stand-ins, and the tests in one group follow each other.
  */
 const LANES = [
-  { port: 3460, groups: [['retention'], ['payment', 'portal', 'accept-and-pay']], dryRun: true },
+  { port: 3460, groups: [['retention'], ['payment', 'portal', 'accept-and-pay'], ['owner'], ['refund-status']], dryRun: true },
   { port: 3470, groups: [['links-and-limits'], ['changes', 'job-sheet'], ['restore-preview'], ['stopped-job']] },
-  { port: 3480, groups: [['recovery'], ['email'], ['owner'], ['build'], ['refund-status'], ['page-rules', 'stripe-key']] },
-  { port: 3490, groups: [['screens']], needsChrome: true },
+  { port: 3480, groups: [['recovery'], ['email'], ['build'], ['page-rules', 'stripe-key', 'settings']] },
+  { port: 3490, groups: [['screens-order'], ['screens-refund']], needsChrome: true },
+  { port: 3500, groups: [['screens-preview']], needsChrome: true },
 ];
 
 const ROUTES = [
@@ -105,8 +106,11 @@ function settings(app, standIn) {
 }
 
 function runTest(name, env) {
+  const start = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ['--no-warnings', join(TESTS, `${name}.test.mjs`)], { cwd: ROOT, env });
+    const child = spawn(process.execPath, ['--no-warnings', join(TESTS, `${name}.test.mjs`)], { cwd: ROOT, env, detached: true });
+    running.add(child);
+    child.on('exit', () => running.delete(child));
     let output = '';
     child.stdout.on('data', (data) => (output += data));
     child.stderr.on('data', (data) => (output += data));
@@ -114,7 +118,7 @@ function runTest(name, env) {
       const lines = output.split('\n');
       const passed = lines.filter((line) => line.startsWith('PASS')).length;
       const ok = code === 0 && passed > 0;
-      console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${passed} checks passed`);
+      console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}: ${passed} checks passed in ${Math.round((Date.now() - start) / 1000)} s`);
       if (!ok) console.log(lines.filter((line) => line && !line.startsWith('PASS')).join('\n'));
       resolve({ passed, ok });
     });
@@ -177,7 +181,7 @@ const lanes = LANES.map((lane) => ({
   .filter((lane) => lane.groups.length)
   .filter((lane) => {
     if (!lane.needsChrome || existsSync(CHROME)) return true;
-    console.log('SKIPPED screens: Chrome was not found. Set CHROME_PATH to run them.');
+    console.log(`SKIPPED ${lane.groups.flat()}: Chrome was not found. Set CHROME_PATH to run it.`);
     return false;
   });
 

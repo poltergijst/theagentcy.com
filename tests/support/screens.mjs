@@ -1,8 +1,8 @@
 // Opens every state of the site in Chrome, on a phone and on a computer, and uses it with the keyboard.
-// Set SHOTS_DIR to an existing folder to also save a picture of each state.
-import { openBrowser } from './support/browser.mjs';
-import { check, daysAgo, job, markPaid, owner, patch, rows, sleep } from './support/client.mjs';
-import { BRAND_TITLE } from '../lib/offer.ts';
+// The parts are separate tests, so that they can run at the same time. Set SHOTS_DIR to an existing folder to also save a picture of each state.
+import { openBrowser } from './browser.mjs';
+import { check, daysAgo, job, markPaid, owner, patch, rows, sleep } from './client.mjs';
+import { BRAND_TITLE } from '../../lib/offer.ts';
 
 const CLIENT_PAGE = `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width">
 <main><h1>Fresh bread in Utrecht, every morning</h1><p>Sourdough, rye and spelt.</p><a href="#">Order for tomorrow</a></main>`;
@@ -382,105 +382,126 @@ async function ownerPage(id) {
   check('owner: Cancel returns to the button', (await focused()).startsWith('BUTTON|Refund €750'), await focused());
 }
 
-// --- One job, from the first message to the refund
+/** Everything up to the payment. */
+export async function orderScreens() {
+  await size(...COMPUTER);
+  await open('/', 'Describe your page');
+  await storefront();
+  await paidElsewhere();
 
-await size(...COMPUTER);
-await open('/', 'Describe your page');
-await storefront();
-await paidElsewhere();
-
-await open('/', 'Describe your page');
-const { projectId: id } = await post('/api/chat', { message: 'Hi, I teach pottery in Utrecht and want a page for my weekend classes.' });
-const order = `/?project=${id}`;
-const path = `/portal/${id}`;
-await look('chat', order, 'pottery');
-await post('/api/chat', { projectId: id, message: 'approve' });
-await look('job-sheet', order, 'Your business, for');
-await readySheet(id);
-await acceptForm(id);
-await look('unpaid', path, 'paid yet');
-
-const { sheet: quoted } = await run(async (i) => (await fetch(`/api/chat?projectId=${i}`)).json(), id);
-await post('/api/accept', {
-  projectId: id,
-  quoteId: quoted.quoteId,
-  agreed: true,
-  buyerConfirmed: true,
-  buyer: { name: 'Test', address: 'Street 1', number: 'NL0', email: 't@example.com' },
-});
-await post('/api/dev/simulate-payment', { projectId: id });
-await run(async (i) => {
-  for (let n = 0; n < 150; n++) {
-    if ((await (await fetch(`/api/portal/${i}`)).json()).stage === 'review') return;
-    await new Promise((resolve) => setTimeout(resolve, 200));
-  }
-}, id);
-
-await review(path);
-await look('preview', path, 'ready for you', { panel: 'act' });
-await look('ask-for-changes', path, 'ready for you', { act: click('Ask for changes') });
-await look('accept', path, 'ready for you', { act: click('Accept the page') });
-await post('/api/review', { projectId: id, action: 'changes', request: 'Make the heading bigger\nAdd a web shop' });
-await look('does-not-fit', path, 'Not everything', { panel: 'act' });
-await change(id, { review_started_at: daysAgo(20) });
-await look('paused', path, 'paused', { panel: 'act' });
-await change(id, { status: 'accepted' });
-await look('accepted', path, 'You accepted', { panel: 'plain' });
-await change(id, { status: 'qa_review', change_rounds: 1 });
-await look('changes-failed', path, "couldn't finish your changes", { panel: 'act' });
-await change(id, { status: 'in_progress', on_hold: true });
-await look('on-hold', path, 'on hold', { panel: 'still' });
-
-const steps = (await rows(id)).tasks;
-for (const [n, step] of steps.entries()) {
-  if (n > 1) await patch('agency_tasks', `id=eq.${step.id}`, { status: n === 2 ? 'running' : 'pending', started_at: daysAgo(-1) });
+  await open('/', 'Describe your page');
+  const { projectId: id } = await post('/api/chat', { message: 'Hi, I teach pottery in Utrecht and want a page for my weekend classes.' });
+  const order = `/?project=${id}`;
+  await look('chat', order, 'pottery');
+  await post('/api/chat', { projectId: id, message: 'approve' });
+  await look('job-sheet', order, 'Your business, for');
+  await readySheet(id);
+  await acceptForm(id);
+  await browser.close();
 }
-await change(id, { on_hold: false, change_rounds: 0, review_started_at: null });
-await look('working', path, 'being built', { panel: 'plain' });
-await patch('agency_tasks', `id=eq.${steps[2].id}`, {
-  status: 'failed',
-  output_artifact: { qa_failure: 'Missing deliverable: Opening hours' },
-});
-await change(id, { status: 'qa_review', deposit_received_at: daysAgo(12) });
-await askForRefund(id, path);
-await look('stopped', path, REFUND_BUTTON, { panel: 'act' });
-await ownerPage(id);
-await look('owner', `/owner?project=${id}`, 'Owner key');
 
-await change(id, { refund_requested_at: new Date().toISOString() });
-await look('refund-asked', path, 'refund request', { panel: 'still' });
-const text = () => run(() => document.body.innerText);
-let shown = await text();
-check('refund asked: the sheet shows when it was accepted', /Job sheet accepted\s+\d+ \w+, \d\d:\d\d/.test(shown), shown);
-check('refund asked: says where the money is', /Where your money is/.test(shown) && /€750 back by \d+ \w+ \d{4}/.test(shown) && shown.includes('10 working days'), shown);
-await size(...COMPUTER);
-await open(`/owner?project=${id}`, 'Owner key');
-await ownerKey();
-const decision = await run(() => document.querySelector('h1').textContent);
-check('owner: the refund request is the decision', decision === 'The client asks for a full refund', decision);
-await browser.picture('owner-refund');
-await size(...PHONE);
-await open(path, 'refund request');
-const strip = await run(() => {
-  const link = [...document.querySelectorAll('main a')].find((a) => a.hash === '#sheet');
-  return Boolean(link?.offsetParent) && link.textContent.includes('Refund sent by');
-});
-check('refund asked: a phone gets the strip to the sheet', strip);
+/** Orders and pays a page, and waits for the preview. */
+async function paidJob() {
+  await size(...COMPUTER);
+  await open('/', 'Describe your page');
+  const id = await newQuote();
+  const path = `/portal/${id}`;
+  await look('unpaid', path, 'paid yet');
 
-await change(id, { status: 'ended', ended_at: new Date().toISOString() });
-await look('ended', path, 'has ended', { panel: 'still' });
-await change(id, { status: 'qa_review', ended_at: null });
-const paidBack = await owner({ action: 'refund', projectId: id, amountCents: 75000 });
-check('the owner can refund', paidBack.status === 200, paidBack);
-await look('refunded', path, 'Your deposit is refunded', { panel: 'still' });
-shown = await text();
-check(
-  'refunded: amount, date and bank',
-  /We sent your whole deposit of €750 back on \d+ \w+ \d{4}/.test(shown) && /10 working days/.test(shown) && /Refund sent on/i.test(shown) && /Deposit refunded/.test(shown),
-  shown
-);
-await browser.forget();
-await look('no-access', path, "can't open");
-await look('open-link', `/open#${'a'.repeat(43)}`, '');
-await look('open-without-link', '/open', 'ordered with');
-await browser.close();
+  const { sheet: quoted } = await run(async (i) => (await fetch(`/api/chat?projectId=${i}`)).json(), id);
+  await post('/api/accept', {
+    projectId: id,
+    quoteId: quoted.quoteId,
+    agreed: true,
+    buyerConfirmed: true,
+    buyer: { name: 'Test', address: 'Street 1', number: 'NL0', email: 't@example.com' },
+  });
+  await post('/api/dev/simulate-payment', { projectId: id });
+  await run(async (i) => {
+    for (let n = 0; n < 150; n++) {
+      if ((await (await fetch(`/api/portal/${i}`)).json()).stage === 'review') return;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }, id);
+
+  return { id, path };
+}
+
+/** A job from the preview to the acceptance. */
+export async function previewScreens() {
+  const { id, path } = await paidJob();
+  await review(path);
+  await look('preview', path, 'ready for you', { panel: 'act' });
+  await look('ask-for-changes', path, 'ready for you', { act: click('Ask for changes') });
+  await look('accept', path, 'ready for you', { act: click('Accept the page') });
+  await post('/api/review', { projectId: id, action: 'changes', request: 'Make the heading bigger\nAdd a web shop' });
+  await look('does-not-fit', path, 'Not everything', { panel: 'act' });
+  await change(id, { review_started_at: daysAgo(20) });
+  await look('paused', path, 'paused', { panel: 'act' });
+  await change(id, { status: 'accepted' });
+  await look('accepted', path, 'You accepted', { panel: 'plain' });
+  await change(id, { status: 'qa_review', change_rounds: 1 });
+  await look('changes-failed', path, "couldn't finish your changes", { panel: 'act' });
+  await change(id, { status: 'in_progress', on_hold: true });
+  await look('on-hold', path, 'on hold', { panel: 'still' });
+
+  await browser.close();
+}
+
+/** A job that stops, up to the refund. */
+export async function refundScreens() {
+  const { id, path } = await paidJob();
+  const steps = (await rows(id)).tasks;
+  for (const [n, step] of steps.entries()) {
+    if (n > 1) await patch('agency_tasks', `id=eq.${step.id}`, { status: n === 2 ? 'running' : 'pending', started_at: daysAgo(-1) });
+  }
+  await change(id, { status: 'in_progress', review_started_at: null });
+  await look('working', path, 'being built', { panel: 'plain' });
+  await patch('agency_tasks', `id=eq.${steps[2].id}`, {
+    status: 'failed',
+    output_artifact: { qa_failure: 'Missing deliverable: Opening hours' },
+  });
+  await change(id, { status: 'qa_review', deposit_received_at: daysAgo(12) });
+  await askForRefund(id, path);
+  await look('stopped', path, REFUND_BUTTON, { panel: 'act' });
+  await ownerPage(id);
+  await look('owner', `/owner?project=${id}`, 'Owner key');
+
+  await change(id, { refund_requested_at: new Date().toISOString() });
+  await look('refund-asked', path, 'refund request', { panel: 'still' });
+  const text = () => run(() => document.body.innerText);
+  let shown = await text();
+  check('refund asked: the sheet shows when it was accepted', /Job sheet accepted\s+\d+ \w+, \d\d:\d\d/.test(shown), shown);
+  check('refund asked: says where the money is', /Where your money is/.test(shown) && /€750 back by \d+ \w+ \d{4}/.test(shown) && shown.includes('10 working days'), shown);
+  await size(...COMPUTER);
+  await open(`/owner?project=${id}`, 'Owner key');
+  await ownerKey();
+  const decision = await run(() => document.querySelector('h1').textContent);
+  check('owner: the refund request is the decision', decision === 'The client asks for a full refund', decision);
+  await browser.picture('owner-refund');
+  await size(...PHONE);
+  await open(path, 'refund request');
+  const strip = await run(() => {
+    const link = [...document.querySelectorAll('main a')].find((a) => a.hash === '#sheet');
+    return Boolean(link?.offsetParent) && link.textContent.includes('Refund sent by');
+  });
+  check('refund asked: a phone gets the strip to the sheet', strip);
+
+  await change(id, { status: 'ended', ended_at: new Date().toISOString() });
+  await look('ended', path, 'has ended', { panel: 'still' });
+  await change(id, { status: 'qa_review', ended_at: null });
+  const paidBack = await owner({ action: 'refund', projectId: id, amountCents: 75000 });
+  check('the owner can refund', paidBack.status === 200, paidBack);
+  await look('refunded', path, 'Your deposit is refunded', { panel: 'still' });
+  shown = await text();
+  check(
+    'refunded: amount, date and bank',
+    /We sent your whole deposit of €750 back on \d+ \w+ \d{4}/.test(shown) && /10 working days/.test(shown) && /Refund sent on/i.test(shown) && /Deposit refunded/.test(shown),
+    shown
+  );
+  await browser.forget();
+  await look('no-access', path, "can't open");
+  await look('open-link', `/open#${'a'.repeat(43)}`, '');
+  await look('open-without-link', '/open', 'ordered with');
+  await browser.close();
+}

@@ -6,13 +6,13 @@ These tests run the whole app, from the first chat message to a refund. They use
 pnpm test
 ```
 
-It takes one to two minutes. To run a few tests, name them: `pnpm test payment email`.
+It takes about a minute. To run a few tests, name them: `pnpm test payment email`.
 
-You need Node 24 or newer. The `screens` test also needs Google Chrome. Set `CHROME_PATH` if Chrome is not in its usual place on a Mac; without Chrome that test is skipped, and the output says so.
+You need Node 24 or newer. The three `screens` tests also need Google Chrome. Set `CHROME_PATH` if Chrome is not in its usual place on a Mac; without Chrome those tests are skipped, and the output says so.
 
 ## How it works
 
-- `run.mjs` copies the app to a temporary folder, without the `.env` files, and starts it with invented settings. The groups of tests run next to each other, on ports 3460 to 3499.
+- `run.mjs` copies the app to a temporary folder, without the `.env` files, and starts it with invented settings. The groups of tests run next to each other, on ports 3460 to 3502.
 - `stand-ins/` answers in place of the real services. `stand-ins/network.cjs` is loaded into the app and sends every request for the outside world to them.
 - `support/client.mjs` has what the tests share, such as ordering and paying for a page.
 - Each `*.test.mjs` file is one test. A test makes something slow or broken with `control()`; the possible values are in `stand-ins/state.mjs`.
