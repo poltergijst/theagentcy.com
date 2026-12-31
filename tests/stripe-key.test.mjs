@@ -12,6 +12,8 @@ const accepts = (mode, key) => {
   }
 };
 check('a test key works on a developer computer', accepts('development', 'sk_test_dummy'));
+check('a restricted test key works too', accepts('development', 'rk_test_dummy'));
 check('a live key is refused on a developer computer', !accepts('development', 'sk_live_dummy'));
+check('a restricted live key is refused too', !accepts('development', 'rk_live_dummy'));
 check('a live key works in production', accepts('production', 'sk_live_dummy'));
 check('a missing key is refused', !accepts('production', ''));

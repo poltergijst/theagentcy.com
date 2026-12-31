@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import Stripe from "stripe";
 import { NextResponse, type NextRequest } from "next/server";
 import { CURRENCY, depositCents } from "@/lib/offer";
 import { authorizeProject } from "@/lib/project-access";
+import { getStripe } from "@/lib/stripe";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -35,11 +35,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
   const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
-  if (!stripeSecretKey?.startsWith("sk_test_") || !webhookSecret || !siteUrl) {
-    console.error("Payment simulation is missing required server configuration.");
+  if (!process.env.STRIPE_SECRET_KEY || !webhookSecret || !siteUrl) {
+    console.error("Payment simulation needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and NEXT_PUBLIC_SITE_URL.");
     return NextResponse.json(
       { error: "Payment simulation requires Stripe test-mode configuration." },
       { status: 500 }
@@ -56,7 +55,8 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const stripe = new Stripe(stripeSecretKey);
+  // Refuses a live key, because this route only exists outside production.
+  const stripe = getStripe();
   const payload = JSON.stringify({
     id: `evt_test_${randomUUID().replaceAll("-", "")}`,
     object: "event",
