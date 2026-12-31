@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import Stripe from 'stripe';
 import { endProject } from '@/lib/end-project';
 import { setHold } from '@/lib/hold';
 import { CURRENCY, PROMISES, depositCents, refundDueAt } from '@/lib/offer';
@@ -13,6 +12,7 @@ import { hasSecret } from '@/lib/server-secret';
 import { takeOffline } from '@/lib/site/offline';
 import { builtPage, deliverProject, loadTasks, retryProject, stopReason } from '@/lib/stopped-project';
 import { readBody } from '@/lib/read-body';
+import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 import { addWorkingDays } from '@/lib/working-days';
 
@@ -162,7 +162,7 @@ async function refund(projectId: string, amountCents: unknown) {
   // While a bank handles a dispute, a refund could pay the client twice.
   if (project.on_hold) return refuse(409, 'This job is on hold. Release it first, and never refund a payment that is still disputed.');
   if (amountCents !== depositCents(project.quoted_amount_cents ?? 0)) return refuse(400, 'Confirm the exact amount of the deposit.');
-  await refundDeposit(new Stripe(process.env.STRIPE_SECRET_KEY!), project.stripe_session_id, projectId);
+  await refundDeposit(getStripe(), project.stripe_session_id, projectId);
   return answer({ status: 'refunded' });
 }
 

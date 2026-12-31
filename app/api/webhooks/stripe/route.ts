@@ -1,4 +1,4 @@
-import Stripe from "stripe";
+import type Stripe from "stripe";
 import { NextResponse, after } from "next/server";
 import { alertOwner } from "@/lib/email";
 import { setHold } from "@/lib/hold";
@@ -8,6 +8,7 @@ import { triggerWorker } from "@/lib/project-access";
 import { readEmail } from "@/lib/quote";
 import { isProjectId } from "@/lib/project-id";
 import { findCheckout, settleRefund } from "@/lib/refunds";
+import { getStripe } from "@/lib/stripe";
 import { getSupabase } from "@/lib/supabase";
 
 // The second event arrives when a delayed payment method, such as a bank transfer, succeeds.
@@ -17,9 +18,8 @@ const PAYMENT_EVENTS = [
 ];
 
 export async function POST(request: Request) {
-  const stripeSecretKey = process.env.STRIPE_SECRET_KEY;
   const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!stripeSecretKey || !stripeWebhookSecret || !process.env.NEXT_PUBLIC_SITE_URL) {
+  if (!process.env.STRIPE_SECRET_KEY || !stripeWebhookSecret || !process.env.NEXT_PUBLIC_SITE_URL) {
     console.error("Stripe webhook is missing required server configuration.");
     return NextResponse.json(
       { error: "Webhook configuration is incomplete." },
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const stripe = new Stripe(stripeSecretKey);
+  const stripe = getStripe();
   let event: Stripe.Event;
   try {
     event = stripe.webhooks.constructEvent(

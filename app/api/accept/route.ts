@@ -1,10 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import Stripe from 'stripe';
 import { acceptBlockedUntil } from '@/lib/chat-limits';
 import { CURRENCY, PROMISES, depositCents } from '@/lib/offer';
 import { authorizeProject } from '@/lib/project-access';
 import { closeQuote, readBuyer, toSheet } from '@/lib/quote';
 import { readBody } from '@/lib/read-body';
+import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 const refuse = (status: number, error: string, extra = {}) =>
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       return refuse(409, "We received a payment that doesn't match this job sheet. See your job page.", { started: true });
     }
 
-    const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!);
+    const stripe = getStripe();
     if (project.stripe_session_id && !(await closeQuote(stripe, project.stripe_session_id))) {
       return refuse(409, 'You already used the payment link for this job. Follow it on your job page.', { started: true });
     }

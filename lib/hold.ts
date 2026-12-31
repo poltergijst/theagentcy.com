@@ -1,7 +1,7 @@
 import { after } from 'next/server';
-import Stripe from 'stripe';
 import { triggerWorker } from '@/lib/project-access';
 import { OPEN_STATUSES, closeQuote } from '@/lib/quote';
+import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 /** Stops all work on a job and keeps its data, or lets it continue. Returns false when there is no such job. */
@@ -41,5 +41,5 @@ async function closePaymentLink(projectId: string) {
     .not('stripe_session_id', 'is', null);
   if (error) throw error;
   // A payment that is already on its way still counts. The webhook then tells the owner.
-  if (data.length) await closeQuote(new Stripe(process.env.STRIPE_SECRET_KEY!), data[0].stripe_session_id);
+  if (data.length) await closeQuote(getStripe(), data[0].stripe_session_id);
 }

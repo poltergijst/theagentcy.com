@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { NextResponse, type NextRequest } from 'next/server';
-import Stripe from 'stripe';
 import { askForJson } from '@/lib/agents/ask';
 import { AGENT_MODEL } from '@/lib/agents/model';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
@@ -12,6 +11,7 @@ import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { OPEN_STATUSES, agreedScope, closeQuote, texts, toSheet } from '@/lib/quote';
 import { readBody } from '@/lib/read-body';
 import { brokenLinks } from '@/lib/site/client-links';
+import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 type Scope = Record<string, unknown>;
@@ -179,7 +179,7 @@ async function handleChat(req: NextRequest) {
     // The old link must stop working, or it could pay for this new scope.
     if (
       project.stripe_session_id &&
-      !(await closeQuote(new Stripe(process.env.STRIPE_SECRET_KEY!), project.stripe_session_id))
+      !(await closeQuote(getStripe(), project.stripe_session_id))
     ) {
       return alreadyStarted();
     }

@@ -1,6 +1,6 @@
-import Stripe from 'stripe';
 import { OPEN_STATUSES, closeQuote } from '@/lib/quote';
 import { deletePaid, openPayments } from '@/lib/retention';
+import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 // The parts of a project that hold what a client told us or received.
@@ -92,7 +92,7 @@ export async function deleteJob(projectId: string): Promise<DeleteResult> {
   } else {
     const session = project.stripe_session_id;
     // First, so that nobody can pay for a job that is about to disappear.
-    if (session && !(await closeQuote(new Stripe(process.env.STRIPE_SECRET_KEY!), session))) return 'payment_open';
+    if (session && !(await closeQuote(getStripe(), session))) return 'payment_open';
     const { data: payments, error: paymentError } = await openPayments(projectId);
     if (paymentError) throw paymentError;
     if (payments.length) return 'payment_open';
