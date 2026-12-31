@@ -32,15 +32,27 @@ async function read<T>(res: Response, action: string): Promise<T> {
 // Without dashes, because Netlify puts a deploy number in front and a domain label has at most 63 characters.
 const siteName = (projectId: string) => `s-${projectId.replaceAll('-', '')}`;
 
+/** The teams that the token can use. */
+export async function listTeams(): Promise<{ name: string; slug: string }[]> {
+  return read(await netlify('GET', 'accounts'), 'list teams');
+}
+
+/** The team for client sites. Without the setting it is the only team of the token, and never a guess between several. */
+async function teamSlug(): Promise<string> {
+  const chosen = process.env.NETLIFY_SITES_TEAM_SLUG;
+  if (chosen) return chosen;
+  const teams = await listTeams();
+  if (teams.length !== 1) throw new Error(`NETLIFY_SITES_TEAM_SLUG is missing, and the token has ${teams.length} teams.`);
+  return teams[0].slug;
+}
+
 /** Finds the site of this project, or creates it in the team for client sites. */
 async function siteId(projectId: string): Promise<string> {
-  const team = process.env.NETLIFY_SITES_TEAM_SLUG;
-  if (!team) throw new Error('NETLIFY_SITES_TEAM_SLUG is missing.');
   const name = siteName(projectId);
   const found = await netlify('GET', `sites/${name}.netlify.app`);
   const site =
     found.status === 404
-      ? await read<{ id: string }>(await netlify('POST', `${encodeURIComponent(team)}/sites`, { name }), 'create site')
+      ? await read<{ id: string }>(await netlify('POST', `${encodeURIComponent(await teamSlug())}/sites`, { name }), 'create site')
       : await read<{ id: string }>(found, 'find site');
   return site.id;
 }

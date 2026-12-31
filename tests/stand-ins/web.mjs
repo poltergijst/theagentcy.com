@@ -11,6 +11,7 @@ function netlify(req, path, body, send) {
     return send(503, {});
   }
 
+  if (path === '/accounts') return send(200, controls.teams.map((slug) => ({ slug, name: `Team ${slug}` })));
   let match = path.match(/^\/sites\/([^/]+)\.netlify\.app$/);
   if (match) {
     const id = host.sites[match[1]];
@@ -63,6 +64,7 @@ function netlify(req, path, body, send) {
 
 /** The first deploy of a site is slow and hard to read. */
 function pageSpeed(url, send) {
+  if (!url.searchParams.get('url')) return send(400, { error: { message: 'Required parameter: url' } });
   const first = new URL(url.searchParams.get('url')).hostname.startsWith('p1-');
   const wait = once('slowSpeedCheck');
   const good = wait > 0 || !first;

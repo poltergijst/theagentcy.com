@@ -1,14 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import type { NextRequest } from 'next/server';
-import { AGENT_MODEL } from '@/lib/agents/model';
+import { BACKUP_MODEL } from '@/lib/agents/model';
+import { listTeams } from '@/lib/site/deploy';
 import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 const LATER = [
   'STRIPE_WEBHOOK_SECRET',
-  'NETLIFY_SITES_TOKEN',
-  'NETLIFY_SITES_TEAM_SLUG',
-  'PAGESPEED_API_KEY',
   'CRON_SECRET',
   'OWNER_SECRET',
   'OWNER_EMAIL',
@@ -54,7 +52,7 @@ export async function GET(request: NextRequest) {
       if (error) throw error;
     }),
     check('GEMINI_API_KEY', () =>
-      new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 15_000 } }).models.get({ model: AGENT_MODEL })
+      new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 15_000 } }).models.generateContent({ model: BACKUP_MODEL, contents: 'Answer with the word ok.' })
     ),
     check('STRIPE_SECRET_KEY', () => getStripe().checkout.sessions.list({ limit: 1 })),
     check('NEXT_PUBLIC_SITE_URL', async () => {
@@ -64,9 +62,36 @@ export async function GET(request: NextRequest) {
       }
     }),
   ]);
+  let teams: { name: string; slug: string }[] = [];
+  const publishing = [
+    await check('NETLIFY_SITES_TOKEN', async () => {
+      teams = await listTeams();
+    }),
+  ];
+  publishing.push(
+    await check('PAGESPEED_API_KEY', async () => {
+      // Without a page to test, Google only looks at the key. A good key gets a complaint about the missing page.
+      const res = await fetch('https://www.googleapis.com/pagespeedonline/v5/runPagespeed', {
+        headers: { 'X-Goog-Api-Key': process.env.PAGESPEED_API_KEY! },
+        signal: AbortSignal.timeout(15_000),
+        cache: 'no-store',
+      });
+      const message: string = (await res.json()).error?.message ?? '';
+      if (res.status !== 400 || /key/i.test(message)) throw new Error(message.split('. ')[0] || `Google answered ${res.status}`);
+    })
+  );
+  const team = process.env.NETLIFY_SITES_TEAM_SLUG;
+  if (teams.length === 1 && !team) {
+    publishing.push(`OK      NETLIFY_SITES_TEAM_SLUG is empty, so the app uses your only team: ${teams[0].slug}`);
+  } else if (teams.some(({ slug }) => slug === team)) {
+    publishing.push('OK      NETLIFY_SITES_TEAM_SLUG');
+  } else if (teams.length) {
+    publishing.push('NOT OK  NETLIFY_SITES_TEAM_SLUG should be one of these:');
+    publishing.push(...teams.map(({ name, slug }) => `        ${slug}  (${name})`));
+  }
   const later = LATER.map((name) => `${process.env[name] ? 'filled in' : 'empty    '}  ${name}`);
   // Public, and the only way to see that the app doesn't use the database of another project.
   const database = `Database: ${process.env.NEXT_PUBLIC_SUPABASE_URL || 'NEXT_PUBLIC_SUPABASE_URL is empty'}`;
-  const text = ['Needed to start', ...lines, database, '', 'Needed later, not tested here', ...later, ''].join('\n');
+  const text = ['Needed to start', ...lines, database, '', 'Needed to publish a page', ...publishing, '', 'Needed later, not tested here', ...later, ''].join('\n');
   return new Response(text, { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }

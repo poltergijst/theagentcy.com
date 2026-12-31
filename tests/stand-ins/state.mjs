@@ -34,6 +34,8 @@ export const state = {
 
 /** What goes wrong or slow, set by a test. */
 export const controls = {
+  /** The Netlify teams of the token. */
+  teams: ['test-team'],
   /** The larger Gemini model says that it is overloaded, for this many requests. */
   busyModel: 0,
   /** One request that fails: 'netlify', 'refund' or for example 'PATCH projects'. */

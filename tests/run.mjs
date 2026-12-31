@@ -93,7 +93,6 @@ function settings(app, standIn) {
     STRIPE_SECRET_KEY: 'sk_test_dummy',
     STRIPE_WEBHOOK_SECRET: 'whsec_dummy',
     NETLIFY_SITES_TOKEN: 'test-netlify',
-    NETLIFY_SITES_TEAM_SLUG: 'test-team',
     PAGESPEED_API_KEY: 'test',
     CRON_SECRET: 'test-cron',
     OWNER_SECRET: 'test-owner',

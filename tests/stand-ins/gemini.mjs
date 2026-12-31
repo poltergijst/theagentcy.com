@@ -64,6 +64,7 @@ function developer(prompt) {
 const count = (text) => state.prompts.filter((p) => p.includes(text)).length;
 
 function reply(prompt) {
+  if (prompt === 'Answer with the word ok.') return 'ok';
   if (prompt.includes('Senior Account Executive')) return salesAgent(prompt);
   if (prompt.includes('planning a landing page')) {
     return json({ sections: [{ name: 'Hero', purpose: 'x' }], marker: 'PLANMARK' });
