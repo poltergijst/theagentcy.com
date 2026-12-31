@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
 import { NextResponse, type NextRequest } from 'next/server';
 import { askForJson } from '@/lib/agents/ask';
-import { AGENT_MODEL } from '@/lib/agents/model';
+import { generate } from '@/lib/agents/generate';
 import { AGENT_PROMPTS } from '@/lib/agents/prompts';
 import { MAX_MESSAGE_LENGTH, chatBlockedUntil } from '@/lib/chat-limits';
 import { PROMISES, SERVICES, isAvailable } from '@/lib/offer';
@@ -15,6 +14,9 @@ import { getStripe } from '@/lib/stripe';
 import { getSupabase } from '@/lib/supabase';
 
 type Scope = Record<string, unknown>;
+
+/** Someone is waiting for the answer, so the backup model takes over soon. */
+const CHAT_TIMES = { patience: 15_000, backup: 30_000, hurry: true };
 
 const refuse = (status: number, error: string, extra = {}) =>
   NextResponse.json({ error, ...extra }, { status });
@@ -85,7 +87,8 @@ async function checkDeliverables(wanted: string[]): Promise<{ fits: string[]; le
   const items = wanted.slice(0, MAX_DELIVERABLES).map((text) => text.slice(0, 200));
   if (!items.length) return { fits: [], left: [] };
   const answer = await askForJson(
-    `${SITE_PROMPTS.checkScope}\n\nNOT INCLUDED:\n${JSON.stringify(PROMISES.excluded)}\n\nITEMS:\n${items.map((text, i) => `${i + 1}. ${text}`).join('\n')}`
+    `${SITE_PROMPTS.checkScope}\n\nNOT INCLUDED:\n${JSON.stringify(PROMISES.excluded)}\n\nITEMS:\n${items.map((text, i) => `${i + 1}. ${text}`).join('\n')}`,
+    CHAT_TIMES
   );
   const allowed = new Set(Array.isArray(answer.fits) ? answer.fits : []);
   return { fits: items.filter((_, i) => allowed.has(i + 1)), left: items.filter((_, i) => !allowed.has(i + 1)) };
@@ -121,16 +124,13 @@ async function handleChat(req: NextRequest) {
   }
 
   // Nothing is saved before the agent answers, so sending a failed message again doesn't double it.
-  const response = await new GoogleGenAI({
-    apiKey: process.env.GEMINI_API_KEY,
-    httpOptions: { timeout: 45_000 },
-  }).models.generateContent({
-    model: AGENT_MODEL,
-    contents: `${AGENT_PROMPTS.SALES_EXECUTIVE}\n\nCONVERSATION:\n${[...history, { sender_role: 'client', content: message }]
+  const text = await generate(
+    `${AGENT_PROMPTS.SALES_EXECUTIVE}\n\nCONVERSATION:\n${[...history, { sender_role: 'client', content: message }]
       .map((m) => `${m.sender_role.toUpperCase()}: ${m.content}`)
       .join('\n')}`,
-  });
-  const answer = readAnswer(response.text ?? '');
+    CHAT_TIMES
+  );
+  const answer = readAnswer(text);
   let { reply, scope } = answer;
   if (!reply && !scope) throw new Error('The sales agent returned an empty answer.');
 

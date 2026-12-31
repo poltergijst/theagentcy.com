@@ -29,7 +29,7 @@ createServer(async (req, res) => {
     const url = new URL(req.url, 'http://stand-in');
     if (url.pathname === '/state') return send(200, state);
     if (url.pathname === '/control') return control(body, send);
-    if (url.pathname.includes(':generateContent')) return gemini(body, send);
+    if (url.pathname.includes(':generateContent')) return gemini(body, send, url.pathname);
     if (url.pathname.startsWith('/web/')) return web(req, url, body, send);
     if (url.pathname.startsWith('/v1/')) return stripe(req, url, body, send);
     if (url.pathname.startsWith('/rest/v1/')) return database(req, url, body, send);

@@ -99,7 +99,11 @@ function reply(prompt) {
 
 let wasDown = false;
 
-export function gemini(body, send) {
+export function gemini(body, send, path) {
+  if (controls.busyModel && !path.includes('flash-lite')) {
+    controls.busyModel--;
+    return send(503, { error: { code: 503, message: 'high demand', status: 'UNAVAILABLE' } });
+  }
   const prompt = JSON.parse(body).contents[0].parts[0].text;
   const sales = prompt.includes('Senior Account Executive');
   if (sales && /CLIENT: aidown[^]*$/.test(prompt) && !/CLIENT: approve/.test(prompt) && !wasDown) {

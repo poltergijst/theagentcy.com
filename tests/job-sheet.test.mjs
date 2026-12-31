@@ -1,4 +1,4 @@
-import { BUYER, check, client, readState, rows, session } from './support/client.mjs';
+import { BUYER, check, client, control, readState, rows, session } from './support/client.mjs';
 
 const c = client();
 let r = await c('/api/chat', { message: 'hi' });
@@ -47,6 +47,15 @@ check('a stranger can not read it', (await client()('/api/chat?projectId=' + i))
   x = await e('/api/chat', { projectId: k, message: 'aidown please' });
   const g = await e('/api/chat?projectId=' + k);
   check('sending again saves it once', x.status === 200 && g.body.messages.filter(m => m.content === 'aidown please').length === 1, g);
+}
+{
+  const e = client();
+  await control({ busyModel: 1 });
+  const x = await e('/api/chat', { message: 'hi' });
+  check('the backup model answers when Gemini is overloaded', x.status === 200 && x.body.reply && x.body.sheet.job.includes('pottery'), x);
+  await control({ busyModel: 0 });
+  const y = await e('/api/chat', { projectId: x.body.projectId, message: 'approve' });
+  check('and for the check of the job sheet after it', y.status === 200 && y.body.sheet.quoteId, y);
 }
 session.realIp = true;
 {
