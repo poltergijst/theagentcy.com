@@ -46,6 +46,9 @@ export async function loadSiteFiles(projectId: string): Promise<SiteFile[]> {
 const section = (name: string, value: unknown) =>
   `\n\n${name}:\n${typeof value === 'string' ? value : JSON.stringify(value)}`;
 
+/** Writing a whole page takes the longest. With the check after it, this stays within the worker's 5 minutes. */
+const BUILD_TIMES = { patience: 130_000, backup: 45_000 };
+
 const texts = (value: unknown) =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : [];
 
@@ -102,7 +105,8 @@ export async function runSiteStep(
   const answer = await askForJson(
     SITE_PROMPTS.build + scopeText + planText + copyText +
       section('CURRENT FILES', current.length ? current : STARTER_FILES) +
-      feedback
+      feedback,
+    BUILD_TIMES
   );
   const changed = readFiles(answer.files);
   const problems = checkChange(changed, current);

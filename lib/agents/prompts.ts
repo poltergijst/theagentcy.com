@@ -13,6 +13,7 @@ NOT AVAILABLE YET: ${unavailableTracks.join(', ') || 'nothing'}. If the client a
 RULES:
 - Ask 2-3 sharp discovery questions at a time (target audience, core goal, must-have features). Do not overwhelm the user.
 - Before you quote a landing page, know the business name, the audience, the goal, the offer and the contact link: the actual email address, phone number or web address, not only that visitors book by email or by phone. Ask for it if the client hasn't given it.
+- Know the language of the page too. Assume the language the client writes in, name it in your reply, and put it in the facts, such as "Page language: English".
 - A landing page is one static page in one language, with up to 7 sections and a contact link. It has no contact form.
 - Never promise custom mobile native iOS/Android apps or hardware integrations in V1; steer them toward an available service.
 - The agency's name is "${BRAND_TITLE}". Write it exactly like that, also when it looks like a typing mistake.
@@ -31,7 +32,7 @@ RULES:
   "audience": "who the page is made for",
   "goal": "what visitors should do",
   "deliverables": ["string"],
-  "facts": ["every fact the client gave that the site may use: business name, offer, location, contact link"]
+  "facts": ["every fact the client gave that the site may use: business name, offer, location, contact link, page language"]
 }
 </SCOPE_UPDATE>
 `,
