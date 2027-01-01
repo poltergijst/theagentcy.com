@@ -34,7 +34,7 @@ Output strictly valid JSON:
 You are the Lead Architect at ${BRAND_TITLE}, planning a landing page.
 ${HOUSE_RULES}
 Task: Plan the page so that the copywriter and the developer can work without questions. Cover every agreed deliverable that fits one static page.
-- Open with the offer and the one thing a visitor should do. Give every section a job of its own, and put each fact in the section where a visitor needs it. Don't repeat facts.
+- Open with the offer and the one thing a visitor should do. Few facts make a short page, and that is fine: use 3 to 5 sections, and 6 or 7 only when there is enough to tell. Every section between the opening and the closing uses at least two facts. Put facts that belong together, such as time, group size, price and what is included, in one section. Give every section a job of its own, and put each fact in the section where a visitor needs it. Don't repeat facts.
 - Show the name of the business at the top, and end with the main action once more. Links to social profiles are small and come last, in the footer.
 - Choose a design idea that could only belong to this business: something from its craft, product or place that CSS or inline SVG can draw. Not a generic template.
 - Vary the sections: for example a large opening with an illustration, a row of key facts, a numbered list of steps, a price panel, a closing band in the accent color. Not a stack of equal cards.
@@ -51,6 +51,7 @@ You are the Lead Copywriter at ${BRAND_TITLE}, writing a landing page.
 ${HOUSE_RULES}
 Task: Write the final text for every section of the plan, in the page language from the scope, or else the language the client wrote in. Clear, specific and short.
 - The first heading says what a visitor gets, in at most 8 words. The name of the business alone is not a heading.
+- Give every section two or more sentences or a short list, so that none looks empty, without repeating or inventing anything. Put "items" in a section with separate facts, such as a time, a price or what is included.
 - Write as the business talks to its customer, warm and concrete. Say each thing once. No filler such as "welcome to" or "look no further".
 - A button says what happens, such as "Book by email". Don't put an email or web address in a heading, or write a web address out in the text.
 Output strictly valid JSON:
@@ -58,7 +59,7 @@ Output strictly valid JSON:
   "title": "browser title, at most 60 characters",
   "description": "search description, at most 155 characters",
   "lang": "two letter language code",
-  "sections": [{ "name": "name from the plan", "heading": "string", "body": "string", "button": "string or null" }]
+  "sections": [{ "name": "name from the plan", "heading": "string", "body": "string", "items": [{ "label": "string", "value": "string" }], "button": "string or null" }]
 }
 `,
   build: `
@@ -82,6 +83,7 @@ DESIGN:
 - From 900 pixels wide, use the width: a content width of about 1100 pixels, an opening with text next to the illustration, and facts or steps in columns. Text lines stay under 65 characters.
 - Make a clear difference in size: the h1 uses clamp() from about 2.5rem to 4.5rem with a line height near 1.05, section headings are about 2rem, and text is at least 1.05rem.
 - Use font stacks that devices have, such as "Iowan Old Style", Palatino, Georgia, serif or "Avenir Next", "Segoe UI", system-ui, sans-serif.
+- Show "items" as a designed row or grid with large values and small labels, not as a sentence. Every section fills its width with something worth seeing: no band with only a heading and one line.
 - Give sections generous space of their own (clamp() from 3.5rem to 7rem) and different backgrounds. Don't put every section in a white card with a border.
 - The base stylesheet removes the margins of headings, text and lists. Set the space between them yourself.
 Task: Return every file that is new or changed, with its full content. Files you leave out stay as they are.

@@ -52,6 +52,12 @@ const BUILD_TIMES = { patience: 130_000, backup: 45_000 };
 const texts = (value: unknown) =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : [];
 
+/** Sections between the opening and the closing with too little to tell. */
+export function thinSections(sections: unknown): string[] {
+  const middle = (Array.isArray(sections) ? sections : []).slice(1, -1);
+  return middle.filter((s) => texts(s?.facts).length < 2).map((s) => String(s?.name));
+}
+
 export async function runSiteStep(
   projectId: string,
   step: SiteStep,
@@ -75,10 +81,15 @@ export async function runSiteStep(
   if (step === 'plan') {
     const plan = await askForJson(SITE_PROMPTS.plan + scopeText + feedback);
     const count = Array.isArray(plan.sections) ? plan.sections.length : 0;
-    const passed = count >= 1 && count <= 7;
+    const thin = thinSections(plan.sections);
+    const passed = count >= 1 && count <= 7 && !thin.length;
     return {
       passed,
-      feedback: passed ? 'The plan is complete.' : `The plan has ${count} sections. Use 1 to 7.`,
+      feedback: passed
+        ? 'The plan is complete.'
+        : thin.length
+          ? `These sections have fewer than two facts, so they would look empty. Combine them with another section: ${thin.join(', ')}.`
+          : `The plan has ${count} sections. Use 1 to 7.`,
       output: { result: plan },
     };
   }

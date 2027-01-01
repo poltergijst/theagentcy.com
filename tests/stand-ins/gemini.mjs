@@ -67,7 +67,10 @@ function reply(prompt) {
   if (prompt === 'Answer with the word ok.') return 'ok';
   if (prompt.includes('Senior Account Executive')) return salesAgent(prompt);
   if (prompt.includes('planning a landing page')) {
-    return json({ sections: [{ name: 'Hero', purpose: 'x' }], marker: 'PLANMARK' });
+    // The first plan has a section with too little to tell.
+    const section = (name, ...facts) => ({ name, purpose: 'x', facts });
+    const middle = prompt.includes('FIX THIS') ? section('Visit us', 'Utrecht', 'Saturday') : section('Almost empty', 'Utrecht');
+    return json({ sections: [section('Hero'), middle, section('Contact')], marker: 'PLANMARK' });
   }
   if (prompt.includes('writing a landing page')) {
     return json({ title: 'Bakery', description: 'Bread', lang: 'en', sections: [{ name: 'Hero', heading: 'Fresh bread', body: 'COPYMARK' }] });
