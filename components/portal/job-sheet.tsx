@@ -42,8 +42,8 @@ function route(view: PortalView): { name: string; mark: MarkName; at: string }[]
       mark: accepted ? "done" : stage === "paused" ? "stop" : ready ? "now" : "wait",
       at: accepted ? (acceptedAt ? when(acceptedAt) : "") : stage === "paused" ? "Paused" : ready ? "Your turn" : "",
     },
-    { name: "Second half paid", ...(stage === "accepted" ? ({ mark: "now", at: "Next" } as const) : later) },
-    { name: "Files handed over", ...later },
+    { name: "Second half paid", ...(stage === "accepted" ? ({ mark: "now", at: view.payment === "processing" ? "On its way" : "Your turn" } as const) : later) },
+    { name: "Page online", ...(done && !view.live ? ({ mark: "now", at: "Now" } as const) : later) },
   ];
 }
 
@@ -134,7 +134,7 @@ export function JobSheet({ view, client }: JobSheetProps) {
         </div>
         <div className="flex justify-between gap-4">
           <dt>Second half {money(view.balanceCents, view.currency)}</dt>
-          <dd className="font-bold">{view.stage === "done" ? "Paid" : ["ended", "refund"].includes(view.stage) ? "Not due" : view.stage === "accepted" ? "Next" : "After you accept"}</dd>
+          <dd className="font-bold">{view.stage === "done" ? "Paid" : ["ended", "refund"].includes(view.stage) ? "Not due" : view.stage === "accepted" ? (view.payment === "processing" ? "On its way" : "Your turn") : "After you accept"}</dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt>Change rounds left</dt>

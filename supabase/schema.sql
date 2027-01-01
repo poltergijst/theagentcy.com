@@ -223,3 +223,6 @@ create index if not exists projects_client_email on projects (client_email);
 alter table projects add column if not exists deposit_received_at timestamp with time zone;
 alter table projects add column if not exists late_alerted_at timestamp with time zone;
 alter table projects add column if not exists refund_requested_at timestamp with time zone;
+
+-- The payment link for the second half.
+alter table projects add column if not exists balance_session_id text;

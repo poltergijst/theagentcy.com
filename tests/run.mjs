@@ -16,14 +16,14 @@ const CHROME = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Conte
  */
 const LANES = [
   { port: 3460, groups: [['retention'], ['payment', 'portal', 'accept-and-pay'], ['owner'], ['refund-status']], dryRun: true },
-  { port: 3470, groups: [['links-and-limits'], ['changes', 'job-sheet'], ['restore-preview'], ['stopped-job']] },
+  { port: 3470, groups: [['links-and-limits'], ['changes', 'job-sheet'], ['restore-preview'], ['stopped-job'], ['balance']] },
   { port: 3480, groups: [['recovery'], ['email'], ['build'], ['page-rules', 'stripe-key', 'settings']] },
   { port: 3490, groups: [['screens-order'], ['screens-refund']], needsChrome: true },
   { port: 3500, groups: [['screens-preview']], needsChrome: true },
 ];
 
 const ROUTES = [
-  'chat', 'accept', 'review', 'owner', 'access', 'webhooks/stripe', 'webhooks/resend', 'worker/execute', 'dev/simulate-payment',
+  'chat', 'accept', 'review', 'owner', 'access', 'balance', 'webhooks/stripe', 'webhooks/resend', 'worker/execute', 'dev/simulate-payment',
 ];
 
 const running = new Set();

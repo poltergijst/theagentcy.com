@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { NextResponse, after } from "next/server";
+import { BALANCE, finishPaidProject } from "@/lib/balance";
 import { alertOwner } from "@/lib/email";
 import { setHold } from "@/lib/hold";
 import { notifyClient } from "@/lib/notify";
@@ -159,11 +160,11 @@ async function handleDispute(stripe: Stripe, dispute: Stripe.Dispute, closed: bo
     .eq("stripe_session_id", checkout.sessionId);
   if (error) throw error;
   if (!current.length) {
-    // An earlier payment that never matched the job sheet. The job itself runs on another one.
+    // The second half, or an earlier payment that never matched the job sheet.
     await alertOwner(
       `dispute-${closed ? "closed" : "opened"}/${dispute.id}`,
       closed ? "A payment dispute was closed" : "A client disputes a payment",
-      `Dispute ${dispute.id} is about a payment that this job doesn't run on, so the job isn't on hold because of it. ${closed ? `It ended as "${dispute.status}".` : "Answer it in Stripe before its deadline."}`,
+      `Dispute ${dispute.id} is not about the deposit that this job runs on, so the job isn't on hold because of it. ${closed ? `It ended as "${dispute.status}".` : "Answer it in Stripe before its deadline."}`,
       checkout.projectId
     );
     return "disputed";
@@ -185,7 +186,9 @@ async function handlePayment({ id: eventId, created }: Stripe.Event, session: St
   const projectId = projectOf(session);
   await recordEvent(eventId, session, "received");
 
-  const outcome = await startPaidProject(projectId, session, created);
+  const second = session.metadata?.part === BALANCE;
+  const outcome =
+    second && projectId ? await finishPaidProject(projectId, session) : await startPaidProject(projectId, session, created);
 
   const { error: outcomeError } = await supabase
     .from("payment_events")
@@ -200,7 +203,9 @@ async function handlePayment({ id: eventId, created }: Stripe.Event, session: St
       alertOwner(
         `mismatch/${session.id}`,
         "A payment does not match its job sheet",
-        `Payment ${session.id} does not match the current quote. No work was started. Check it in Stripe and refund it.`,
+        second
+          ? `Payment ${session.id} does not match the second half of its job. Check it in Stripe and refund it.`
+          : `Payment ${session.id} does not match the current quote. No work was started. Check it in Stripe and refund it.`,
         projectId ?? undefined
       )
     );

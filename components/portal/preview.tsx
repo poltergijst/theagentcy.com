@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 const COMPUTER = 1280;
 const PHONE = 390;
 
-type PreviewProps = { projectId: string; url: string; onRestored: () => Promise<void> };
+type PreviewProps = { projectId: string; url: string; live: boolean; onRestored: () => Promise<void> };
 
-export function Preview({ projectId, url, onRestored }: PreviewProps) {
+export function Preview({ projectId, url, live, onRestored }: PreviewProps) {
   const [phone, setPhone] = useState(false);
   const [room, setRoom] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
@@ -59,9 +59,9 @@ export function Preview({ projectId, url, onRestored }: PreviewProps) {
     </button>
   );
   return (
-    <section aria-label="Preview of your page" className="rounded-[3px] bg-white">
+    <section aria-label={live ? "Your page" : "Preview of your page"} className="rounded-[3px] bg-white">
       <div className="flex flex-wrap items-center justify-between gap-x-4 border-b-[1.5px] border-ink px-5 py-2">
-        <h2 className="text-lg leading-11 font-bold">Preview</h2>
+        <h2 className="text-lg leading-11 font-bold">{live ? "Your page" : "Preview"}</h2>
         <div className="flex flex-wrap items-center gap-1">
           {button("Computer", false)}
           {button("Phone", true)}

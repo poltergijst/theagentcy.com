@@ -162,7 +162,13 @@ async function refund(projectId: string, amountCents: unknown) {
   // While a bank handles a dispute, a refund could pay the client twice.
   if (project.on_hold) return refuse(409, 'This job is on hold. Release it first, and never refund a payment that is still disputed.');
   if (amountCents !== depositCents(project.quoted_amount_cents ?? 0)) return refuse(400, 'Confirm the exact amount of the deposit.');
-  await refundDeposit(getStripe(), project.stripe_session_id, projectId);
+  try {
+    await refundDeposit(getStripe(), project.stripe_session_id, projectId);
+  } catch (error) {
+    // Stripe can ask a person to approve each refund of a key. Its report of the refund then ends the job.
+    if ((error as { code?: string }).code !== 'approval_required') throw error;
+    return refuse(409, 'Stripe wants you to approve this refund first. Approve it in your Stripe dashboard. The job ends when Stripe reports the refund. Until then the work goes on, unless you put the job on hold.');
+  }
   return answer({ status: 'refunded' });
 }
 

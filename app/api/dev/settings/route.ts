@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
     ),
     check('STRIPE_SECRET_KEY', () => getStripe().checkout.sessions.list({ limit: 1 })),
     check('STRIPE_SECRET_KEY', async () => {
-      // No such payment exists, so this never refunds anything. A key without the permission gets another error.
+      // No such payment exists, so this never refunds anything. Stripe can still ask a person to approve a real refund. A key without the permission gets another error.
       await getStripe().refunds.create({ payment_intent: 'pi_settings_check' }).catch((error) => {
         if (error.code !== 'resource_missing') throw error;
       });

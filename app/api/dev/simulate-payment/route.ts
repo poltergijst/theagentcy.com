@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
+import { BALANCE, balanceCents, balanceSession } from "@/lib/balance";
 import { CURRENCY, depositCents } from "@/lib/offer";
 import { authorizeProject } from "@/lib/project-access";
 import { getStripe } from "@/lib/stripe";
@@ -28,7 +29,9 @@ export async function POST(request: NextRequest) {
   }
 
   const project = await authorizeProject(request, body.projectId);
-  if (!project?.stripe_session_id) {
+  const second = body.part === BALANCE;
+  const sessionId = second && project ? await balanceSession(project.id) : project?.stripe_session_id;
+  if (!project || !sessionId) {
     return NextResponse.json(
       { error: "This project has no open quote." },
       { status: 404 }
@@ -63,10 +66,10 @@ export async function POST(request: NextRequest) {
     created: Math.floor(Date.now() / 1000),
     data: {
       object: {
-        id: project.stripe_session_id,
+        id: sessionId,
         object: "checkout.session",
-        metadata: { projectId: project.id },
-        amount_total: depositCents(project.quoted_amount_cents),
+        metadata: { projectId: project.id, ...(second ? { part: BALANCE } : {}) },
+        amount_total: (second ? balanceCents : depositCents)(project.quoted_amount_cents),
         currency: CURRENCY,
         payment_status: "paid",
       },

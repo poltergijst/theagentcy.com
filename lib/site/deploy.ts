@@ -32,6 +32,9 @@ async function read<T>(res: Response, action: string): Promise<T> {
 // Without dashes, because Netlify puts a deploy number in front and a domain label has at most 63 characters.
 const siteName = (projectId: string) => `s-${projectId.replaceAll('-', '')}`;
 
+/** The fixed address of a paid page. Each preview has another one. */
+export const liveUrl = (projectId: string) => `https://${siteName(projectId)}.netlify.app`;
+
 /** The teams that the token can use. */
 export async function listTeams(): Promise<{ name: string; slug: string }[]> {
   return read(await netlify('GET', 'accounts'), 'list teams');
@@ -57,16 +60,26 @@ async function siteId(projectId: string): Promise<string> {
   return site.id;
 }
 
-/**
- * Publishes the files as a draft at an address of its own, and returns that address.
- * Throws when Netlify fails, which says nothing about the site.
- */
+/** Publishes the files as a draft at an address of its own, and returns that address. */
 export async function deployPreview(projectId: string, files: SiteFile[]): Promise<string> {
+  const { deploy_ssl_url: url } = await publish(projectId, files, true);
+  if (!url) throw new Error('Netlify returned no address for the draft.');
+  return url;
+}
+
+/** Publishes the files at the fixed address of this project, and returns that address. */
+export async function deployLive(projectId: string, files: SiteFile[]): Promise<string> {
+  await publish(projectId, files, false);
+  return liveUrl(projectId);
+}
+
+/** Throws when Netlify fails, which says nothing about the site. */
+async function publish(projectId: string, files: SiteFile[], draft: boolean): Promise<Deploy> {
   const site = await siteId(projectId);
   const hashed = files.map((f) => ({ ...f, sha1: createHash('sha1').update(f.content).digest('hex') }));
   let deploy = await read<Deploy>(
     await netlify('POST', `sites/${site}/deploys`, {
-      draft: true,
+      draft,
       files: Object.fromEntries(hashed.map((f) => [`/${f.path}`, f.sha1])),
     }),
     'create deploy'
@@ -79,13 +92,12 @@ export async function deployPreview(projectId: string, files: SiteFile[]): Promi
 
   const deadline = Date.now() + DEPLOY_LIMIT_MS;
   while (deploy.state !== 'ready') {
-    if (deploy.state === 'error') throw new Error(`Netlify could not publish the draft: ${deploy.error_message}`);
-    if (Date.now() > deadline) throw new Error('The draft took too long.');
+    if (deploy.state === 'error') throw new Error(`Netlify could not publish the page: ${deploy.error_message}`);
+    if (Date.now() > deadline) throw new Error('Publishing took too long.');
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     deploy = await read<Deploy>(await netlify('GET', `sites/${site}/deploys/${deploy.id}`), 'read deploy');
   }
-  if (!deploy.deploy_ssl_url) throw new Error('Netlify returned no address for the draft.');
-  return deploy.deploy_ssl_url;
+  return deploy;
 }
 
 /** Removes the site of a project with all its previews. A site that is already gone is fine. */

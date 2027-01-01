@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, use, useCallback, useEffect, useRef, useState } from "react";
 import { AccessForm } from "@/components/access-form";
+import { Balance } from "@/components/portal/balance";
 import { Answer } from "@/components/portal/answer";
 import { day, money, when } from "@/components/format";
 import { JobSheet, due } from "@/components/portal/job-sheet";
@@ -48,7 +49,7 @@ const refundRight = (view: PortalView) =>
     ? ` If you have no preview by ${day(view.refundFrom)}, you can stop and get your whole deposit back.`
     : "";
 
-function headline(view: PortalView, backFromStripe: boolean): [string, string] {
+function headline(view: PortalView, backFromStripe: string | null): [string, string] {
   if (view.canAskRefund) {
     return [
       "You can get your deposit back",
@@ -71,7 +72,7 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
           "You don't need to pay again. Some payment methods take a few days. Work starts when the payment is confirmed.",
         ];
       }
-      return backFromStripe
+      return backFromStripe === "true"
         ? [
             "Checking your payment",
             "Stripe is confirming your deposit. You don't need to pay again, and this page updates by itself.",
@@ -122,12 +123,29 @@ function headline(view: PortalView, backFromStripe: boolean): [string, string] {
         "We haven't heard from you about the preview for a while. You can still look at it below and continue.",
       ];
     case "accepted":
+      if (view.payment === "mismatch") {
+        return [
+          "We received a payment that doesn't match your job",
+          "Please don't pay again. The payment needs a manual check, and what happens next will appear on this page.",
+        ];
+      }
+      if (view.payment === "processing") {
+        return [
+          "Your payment is on its way",
+          "You don't need to pay again. Some payment methods take a few days. Your page goes online when the payment is confirmed.",
+        ];
+      }
+      if (backFromStripe === "balance") {
+        return ["Checking your payment", "Stripe is confirming the second half. You don't need to pay again, and this page updates by itself."];
+      }
       return [
-        "You accepted the page",
-        `Next is the second half of ${money(view.balanceCents, view.currency)} without VAT. You can't pay it yet, and you don't need to do anything now. The payment link will appear on this page. Until then your page stays a preview for people who have the link.`,
+        "You accepted the page. Pay the second half to put it online",
+        `The second half is ${money(view.balanceCents, view.currency)} without VAT. After your payment, your page goes online at its own address. Until then it stays a preview for people who have the link.`,
       ];
     case "done":
-      return ["Your page is ready, and you can use it however you like", "Everything is accepted and paid."];
+      return view.live
+        ? ["Your page is online", "Everything is accepted and paid, and you can use your page however you like."]
+        : ["Everything is paid", "We're putting your page online. It appears here by itself, usually within a few minutes."];
     case "held":
       return [
         "Your job is on hold",
@@ -158,7 +176,7 @@ function whereMoneyIs(view: PortalView) {
 
 function Job({ params }: PortalProps) {
   const { projectId } = use(params);
-  const backFromStripe = useSearchParams().get("paid") === "true";
+  const backFromStripe = useSearchParams().get("paid");
   const [view, setView] = useState<PortalView | null>(null);
   const [loadedAt, setLoadedAt] = useState("");
   const [problem, setProblem] = useState<"none" | "offline" | "no-access">("none");
@@ -244,7 +262,8 @@ function Job({ params }: PortalProps) {
   }
 
   // Pink only when the client can do something. A stop that needs nothing from them gets a line around it.
-  const attention = ["review", "paused"].includes(view.stage) || (view.stage === "stopped" && view.previewUrl) || view.canAskRefund;
+  const paying = view.stage === "accepted" && view.payment === "none" && backFromStripe !== "balance";
+  const attention = paying || ["review", "paused"].includes(view.stage) || (view.stage === "stopped" && view.previewUrl) || view.canAskRefund;
   const stopped = ["stopped", "held", "refund", "ended"].includes(view.stage) || view.payment === "mismatch";
   const deciding = view.stage === "review" && !view.openRequest;
   const target = due(view);
@@ -272,7 +291,7 @@ function Job({ params }: PortalProps) {
             <h1 ref={heading} tabIndex={-1} className={`${H1} outline-none`}>{title}</h1>
             <p className="mt-3.5 max-w-[600px] text-lg">{body}</p>
             </div>
-            {view.stage === "unpaid" && view.payment === "none" && !backFromStripe && (
+            {view.stage === "unpaid" && view.payment === "none" && backFromStripe !== "true" && (
               <Link
                 href={`/?project=${projectId}`}
                 className="mt-5 inline-flex min-h-13 items-center rounded-md bg-ink px-5.5 font-bold text-white"
@@ -298,6 +317,12 @@ function Job({ params }: PortalProps) {
               </div>
             )}
             {(view.openRequest || view.stage === "paused" || (view.stage === "stopped" && view.previewUrl)) && answer}
+            {paying && <Balance projectId={projectId} view={view} onChanged={answered} />}
+            {view.live && view.previewUrl && (
+              <a href={view.previewUrl} target="_blank" rel="noreferrer" className="mt-5 inline-flex min-h-11 max-w-full items-center font-semibold underline [overflow-wrap:anywhere]">
+                {view.previewUrl.replace("https://", "")}
+              </a>
+            )}
             {view.canAskRefund && <Refund projectId={projectId} view={view} onChanged={answered} />}
             {moneyText && (
               <div className="mt-5.5 max-w-[600px] rounded-[3px] bg-paper px-5 py-4">
@@ -328,7 +353,7 @@ function Job({ params }: PortalProps) {
             <span className="flex-none leading-8 font-semibold underline">Job sheet</span>
           </a>
 
-          {view.previewUrl && <Preview projectId={projectId} url={view.previewUrl} onRestored={refresh} />}
+          {view.previewUrl && <Preview projectId={projectId} url={view.previewUrl} live={view.live} onRestored={refresh} />}
           {deciding && (
             <section id="answer" className="rounded-[3px] bg-turn px-4 py-5 md:p-7">
               <h2 className="text-[1.625rem] leading-[1.12] font-bold tracking-[-0.02em] [font-stretch:112%]">

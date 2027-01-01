@@ -439,7 +439,10 @@ export async function previewScreens() {
   await change(id, { review_started_at: daysAgo(20) });
   await look('paused', path, 'paused', { panel: 'act' });
   await change(id, { status: 'accepted' });
-  await look('accepted', path, 'You accepted', { panel: 'plain' });
+  await look('accepted', path, 'You accepted', { panel: 'act' });
+  await change(id, { status: 'completed', on_hold: true });
+  await look('paid', path, 'Everything is paid', { panel: 'plain' });
+  await change(id, { status: 'accepted', on_hold: false });
   await change(id, { status: 'qa_review', change_rounds: 1 });
   await look('changes-failed', path, "couldn't finish your changes", { panel: 'act' });
   await change(id, { status: 'in_progress', on_hold: true });

@@ -1,4 +1,5 @@
 import { after } from 'next/server';
+import { balanceSession } from '@/lib/balance';
 import { triggerWorker } from '@/lib/project-access';
 import { OPEN_STATUSES, closeQuote } from '@/lib/quote';
 import { getStripe } from '@/lib/stripe';
@@ -31,15 +32,16 @@ export async function setHold(projectId: string, hold: boolean, message: string)
   return true;
 }
 
-/** Nobody should pay for a job on which no work can start. After the hold, the client accepts the job sheet again. */
+/** Nobody should pay for a job on which no work can start. After the hold, the client gets a new link. */
 async function closePaymentLink(projectId: string) {
   const { data, error } = await getSupabase()
     .from('projects')
-    .select('stripe_session_id')
+    .select('status, stripe_session_id')
     .eq('id', projectId)
-    .in('status', OPEN_STATUSES)
-    .not('stripe_session_id', 'is', null);
+    .in('status', [...OPEN_STATUSES, 'accepted']);
   if (error) throw error;
+  if (!data.length) return;
+  const session = data[0].status === 'accepted' ? await balanceSession(projectId) : data[0].stripe_session_id;
   // A payment that is already on its way still counts. The webhook then tells the owner.
-  if (data.length) await closeQuote(getStripe(), data[0].stripe_session_id);
+  if (session) await closeQuote(getStripe(), session);
 }

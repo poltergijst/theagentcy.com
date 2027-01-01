@@ -10,6 +10,7 @@ type Project = {
   scope_json: Record<string, unknown> | null;
   quoted_amount_cents: number | null;
   change_rounds: number;
+  preview_url: string | null;
 };
 type News = { subject: string; lines: (string | false)[]; key: string };
 
@@ -44,6 +45,14 @@ const NEWS = {
       `If we don't hear from you for ${PROMISES.pauseAfterDays} days, your job is paused.`,
     ],
   }),
+  live: (p: Project): News => ({
+    key: `live/${p.id}`,
+    subject: 'Your page is online',
+    lines: [
+      `We received the second half of ${money((p.quoted_amount_cents ?? 0) - depositCents(p.quoted_amount_cents ?? 0), CURRENCY)}. Everything is paid, and you can use your page however you like.`,
+      `Your page is at:\n${p.preview_url}`,
+    ],
+  }),
 };
 
 /** Emails the client about their job. Never throws, because the job page shows the same news. */
@@ -52,7 +61,7 @@ export async function notifyClient(projectId: string, news: keyof typeof NEWS) {
   try {
     const { data, error } = await getSupabase()
       .from('projects')
-      .select('id, client_email, scope_json, quoted_amount_cents, change_rounds')
+      .select('id, client_email, scope_json, quoted_amount_cents, change_rounds, preview_url')
       .eq('id', projectId)
       .limit(1);
     if (error) throw error;

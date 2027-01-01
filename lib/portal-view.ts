@@ -1,5 +1,6 @@
 import { CURRENCY, PROMISES, REFUNDED, depositCents, refundDueAt } from '@/lib/offer';
 import { emailConfigured } from '@/lib/email';
+import { liveUrl } from '@/lib/site/deploy';
 import { addWorkingDays } from '@/lib/working-days';
 import { isSiteStep, type ChangeItem, type SiteStep } from '@/lib/site/steps';
 
@@ -25,9 +26,11 @@ export type PortalView = {
   paidAt: string | null;
   dueAt: string | null;
   previewAt: string | null;
-  /** Why a deposit doesn't count yet. Only set while the job is unpaid. */
+  /** Why a payment doesn't count yet: the deposit, or the second half once the page is accepted. */
   payment: 'none' | 'processing' | 'mismatch';
   previewUrl: string | null;
+  /** The paid page is at its fixed address. */
+  live: boolean;
   /** The version in the preview. The client accepts exactly this one. */
   version: number;
   roundsLeft: number;
@@ -166,6 +169,12 @@ function paymentState(payments: PortalRows['payments'], sessionId: string | null
   return payments.some((p) => p.outcome === 'processing' && p.session_id === sessionId) ? 'processing' : 'none';
 }
 
+/** The second half has its own links, and a failed one can be followed by a new one. So the last report counts. */
+function balanceState(payments: PortalRows['payments'], depositSession: string | null): PortalView['payment'] {
+  if (payments.some((p) => p.outcome === 'mismatch')) return 'mismatch';
+  return payments.findLast((p) => p.session_id !== depositSession)?.outcome === 'processing' ? 'processing' : 'none';
+}
+
 /** The newest request since this preview, when it still needs a choice from the client. */
 function toOpenRequest(requests: PortalRows['requests'], rounds: number, since: string | null): PortalView['openRequest'] {
   const last = requests.at(-1);
@@ -229,7 +238,13 @@ export function toPortalView({ project, tasks, messages, payments, requests, acc
     dueAt,
     previewAt: ready ? project.review_started_at : null,
     previewUrl: ready ? httpsUrl(project.preview_url) : null,
-    payment: stage === 'unpaid' ? paymentState(payments, project.stripe_session_id) : 'none',
+    live: stage === 'done' && project.preview_url === liveUrl(project.id),
+    payment:
+      stage === 'unpaid'
+        ? paymentState(payments, project.stripe_session_id)
+        : stage === 'accepted'
+          ? balanceState(payments, project.stripe_session_id)
+          : 'none',
     version: version ?? project.change_rounds + 1,
     roundsLeft: Math.max(0, PROMISES.changeRounds - project.change_rounds),
     openRequest: stage === 'review' ? toOpenRequest(requests, project.change_rounds, project.review_started_at) : null,

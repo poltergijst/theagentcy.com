@@ -37,6 +37,7 @@ export const controls = {
   /** What Stripe lists as its latest events, newest first. */
   stripeEvents: [],
   noRefundPermission: false,
+  refundNeedsApproval: false,
   /** The Netlify teams of the token. */
   teams: ['test-team'],
   /** The larger Gemini model says that it is overloaded, for this many requests. */

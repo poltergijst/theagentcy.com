@@ -7,6 +7,7 @@ import { canAskRefund, shownVersion } from '@/lib/portal-view';
 import { authorizeProject, triggerWorker } from '@/lib/project-access';
 import { agreedScope } from '@/lib/quote';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
+import { publishLive } from '@/lib/site/live';
 import { restorePreview } from '@/lib/site/restore';
 import { queueRebuild, type ChangeItem } from '@/lib/site/steps';
 import { readBody } from '@/lib/read-body';
@@ -191,7 +192,9 @@ async function startRound(project: Project, requestId: string) {
 async function checkPreview(project: Project) {
   const version = shownVersion(project);
   if (version === null || !project.preview_url) return moved();
-  const restored = await restorePreview(project.id, version, project.preview_url);
+  // A paid page belongs at its fixed address. This also finishes a publication that failed right after the payment.
+  const restored =
+    project.status === 'completed' ? await publishLive(project.id) : await restorePreview(project.id, version, project.preview_url);
   return NextResponse.json({ status: restored ? 'restored' : 'ok' });
 }
 

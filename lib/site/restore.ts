@@ -1,14 +1,18 @@
 import { deployPreview } from '@/lib/site/deploy';
 import { getSupabase } from '@/lib/supabase';
 
+/** Only a missing page counts. Another error is a problem at the host that a new copy won't solve. */
+export async function isGone(url: string): Promise<boolean> {
+  const res = await fetch(url, { method: 'HEAD', signal: AbortSignal.timeout(10_000), cache: 'no-store' });
+  return res.status === 404;
+}
+
 /**
  * The host deletes old previews after a while, also when a job is paused or waits for payment.
  * Publishes the saved copy of this version again when its preview is gone. Returns whether it did.
  */
 export async function restorePreview(projectId: string, version: number, previewUrl: string): Promise<boolean> {
-  const res = await fetch(previewUrl, { method: 'HEAD', signal: AbortSignal.timeout(10_000), cache: 'no-store' });
-  // Only a missing page counts. Another error is a problem at the host that a new copy won't solve.
-  if (res.status !== 404) return false;
+  if (!(await isGone(previewUrl))) return false;
 
   const supabase = getSupabase();
   const { data, error } = await supabase

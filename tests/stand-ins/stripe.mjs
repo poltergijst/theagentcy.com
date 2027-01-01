@@ -13,6 +13,7 @@ export function stripe(req, url, body, send) {
       once('failNext');
       return refuse(send, 'no');
     }
+    if (controls.refundNeedsApproval) return send(403, { error: { type: 'invalid_request_error', message: 'This action requires human approval.', code: 'approval_required' } });
     if (controls.alreadyRefunded) return refuse(send, 'already', 'charge_already_refunded');
     const key = req.headers['idempotency-key'];
     if (!refunds.some((refund) => refund.key === key)) refunds.push({ key, body });
@@ -40,5 +41,6 @@ export function stripe(req, url, body, send) {
     if (sessions[id] !== 'open') return refuse(send, 'not open');
     sessions[id] = 'expired';
   }
-  return send(200, session(id, { status: sessions[id], payment_intent: `pi_${id}` }));
+  const open = sessions[id] === 'open' && { url: `${process.env.APP_URL}/?paytest=${id}` };
+  return send(200, session(id, { ...open, status: sessions[id], payment_intent: `pi_${id}` }));
 }
