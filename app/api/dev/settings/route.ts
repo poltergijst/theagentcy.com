@@ -55,6 +55,12 @@ export async function GET(request: NextRequest) {
       new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout: 15_000 } }).models.generateContent({ model: BACKUP_MODEL, contents: 'Answer with the word ok.' })
     ),
     check('STRIPE_SECRET_KEY', () => getStripe().checkout.sessions.list({ limit: 1 })),
+    check('STRIPE_SECRET_KEY', async () => {
+      // No such payment exists, so this never refunds anything. A key without the permission gets another error.
+      await getStripe().refunds.create({ payment_intent: 'pi_settings_check' }).catch((error) => {
+        if (error.code !== 'resource_missing') throw error;
+      });
+    }).then((line) => line.replace('STRIPE_SECRET_KEY', 'STRIPE_SECRET_KEY for refunds')),
     check('NEXT_PUBLIC_SITE_URL', async () => {
       const port = request.nextUrl.port;
       if (new URL(process.env.NEXT_PUBLIC_SITE_URL!).origin !== `http://localhost:${port}`) {

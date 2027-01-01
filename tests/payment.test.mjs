@@ -1,4 +1,4 @@
-import { accept, check, client, finished, markPaid, quoteAs, readState, rows, stripeEvent, untilRows } from './support/client.mjs';
+import { APP, accept, check, client, control, finished, markPaid, quoteAs, readState, rows, stripeEvent, untilRows } from './support/client.mjs';
 
 const sessionOf = async (id) => (await rows(id)).project.stripe_session_id;
 
@@ -9,6 +9,21 @@ async function simulatedDeposit() {
   check('a simulated deposit starts the work', r.body.outcome === 'started', r);
   const x = await untilRows(id, finished);
   check('the job ends in review after 4 steps', x.project.status === 'client_review' && x.tasks.length === 4, x);
+}
+
+async function eventsFromStripe() {
+  const browser = client();
+  const { id } = await quoteAs(browser);
+  const session = await sessionOf(id);
+  const event = (type, object) => ({ id: `evt_${type}_${id}`, object: 'event', created: Math.floor(Date.now() / 1000), type, data: { object } });
+  const paid = { id: session, object: 'checkout.session', payment_status: 'paid', amount_total: 75000, currency: 'eur', metadata: { projectId: id } };
+  const refunded = { id: 'ch_1', object: 'charge', refunded: true, payment_intent: `pi_${session}` };
+  // Stripe lists the newest first.
+  await control({ stripeEvents: [event('charge.refunded', refunded), event('checkout.session.completed', paid)] });
+  const r = await (await fetch(`${APP}/api/dev/stripe-events`, { method: 'POST' })).json();
+  await control({ stripeEvents: [] });
+  check('fetched events are handled from old to new', r.results?.map((e) => e.outcome).join() === 'started,refunded', r);
+  check('the refund in Stripe ends the job', (await rows(id)).project.status === 'ended', await rows(id));
 }
 
 async function wrongAndRepeatedPayments() {
@@ -63,7 +78,7 @@ async function unavailableService() {
   check('a service we do not offer gets no quote', reply.status === 200 && !quoted, reply);
 }
 
-await Promise.all([simulatedDeposit(), wrongAndRepeatedPayments(), paidWhileChatting(), plan(), unavailableService()]);
+await Promise.all([eventsFromStripe(), simulatedDeposit(), wrongAndRepeatedPayments(), paidWhileChatting(), plan(), unavailableService()]);
 
 const browser = client();
 const { id } = await quoteAs(browser, 'approve neverpass');

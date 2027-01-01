@@ -5,7 +5,10 @@ const refuse = (send, message, code) => send(400, { error: { type: 'invalid_requ
 /** Stripe Checkout sessions and refunds. A payment intent has the id of its session after "pi_". */
 export function stripe(req, url, body, send) {
   const { sessions, refunds, db } = state;
+  if (url.pathname === '/v1/events') return send(200, { object: 'list', data: controls.stripeEvents });
   if (url.pathname === '/v1/refunds') {
+    if (controls.noRefundPermission) return send(403, { error: { type: 'invalid_request_error', message: 'This key may not refund.' } });
+    if (body.includes('pi_settings_check')) return refuse(send, 'No such payment_intent', 'resource_missing');
     if (controls.failNext === 'refund') {
       once('failNext');
       return refuse(send, 'no');
