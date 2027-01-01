@@ -12,7 +12,7 @@ const TYPES = [
 ];
 
 /**
- * Stripe can't reach a developer's computer, so this fetches its events of the last hour and gives them to our webhook.
+ * Stripe can't reach a developer's computer, so this fetches its events of the last day and gives them to our webhook.
  * The events are real ones from test mode. Only the signature is made here. Safe to repeat.
  */
 export async function POST() {
@@ -25,8 +25,8 @@ export async function POST() {
   const stripe = getStripe();
   let events: Stripe.Event[];
   try {
-    const hourAgo = Math.floor(Date.now() / 1000) - 3600;
-    events = (await stripe.events.list({ types: TYPES, created: { gte: hourAgo }, limit: 100 })).data;
+    const dayAgo = Math.floor(Date.now() / 1000) - 24 * 3600;
+    events = (await stripe.events.list({ types: TYPES, created: { gte: dayAgo }, limit: 100 })).data;
   } catch (error) {
     console.error('Unable to fetch the Stripe events.', error);
     return Response.json({ error: (error as Error).message.replace(/\S*_(test|live)_\S+/g, '[key]') }, { status: 502 });
