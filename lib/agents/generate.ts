@@ -24,7 +24,16 @@ export async function generate(contents: string, { patience, backup, hurry }: Ti
     const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, httpOptions: { timeout } });
     return (await ai.models.generateContent({ model, contents, config })).text ?? '';
   };
-  if (hurry && Date.now() < busyUntil) return ask(BACKUP_MODEL, backup);
+  if (hurry && Date.now() < busyUntil) {
+    try {
+      return await ask(BACKUP_MODEL, backup);
+    } catch (error) {
+      if (!isTemporary(error)) throw error;
+      // The first model may have recovered by now.
+      console.warn(`${BACKUP_MODEL} did not answer. Asking ${AGENT_MODEL}.`);
+      return ask(AGENT_MODEL, patience);
+    }
+  }
   try {
     return await ask(AGENT_MODEL, patience);
   } catch (error) {

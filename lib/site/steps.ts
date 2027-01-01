@@ -3,6 +3,7 @@ import { SITE_PROMPTS } from '@/lib/site/prompts';
 import { checkSite } from '@/lib/site/checks';
 import { deployPreview } from '@/lib/site/deploy';
 import { takeOffline } from '@/lib/site/offline';
+import { languageProblem, thinSections } from '@/lib/site/plan-rules';
 import { checkChange, readFiles, type SiteFile } from '@/lib/site/rules';
 import { STARTER_FILES, renderSite } from '@/lib/site/template';
 import { getSupabase } from '@/lib/supabase';
@@ -52,11 +53,7 @@ const BUILD_TIMES = { patience: 130_000, backup: 45_000 };
 const texts = (value: unknown) =>
   Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && !!v.trim()) : [];
 
-/** Sections between the opening and the closing with too little to tell. */
-export function thinSections(sections: unknown): string[] {
-  const middle = (Array.isArray(sections) ? sections : []).slice(1, -1);
-  return middle.filter((s) => texts(s?.facts).length < 2).map((s) => String(s?.name));
-}
+const THIN = 'These sections have fewer than two different facts from the scope';
 
 export async function runSiteStep(
   projectId: string,
@@ -81,14 +78,15 @@ export async function runSiteStep(
   if (step === 'plan') {
     const plan = await askForJson(SITE_PROMPTS.plan + scopeText + feedback);
     const count = Array.isArray(plan.sections) ? plan.sections.length : 0;
-    const thin = thinSections(plan.sections);
+    // Asked once. A client with few facts gets a short page, and a paid job never stops over it.
+    const thin = String(previousFeedback).includes(THIN) ? [] : thinSections(plan.sections, scope);
     const passed = count >= 1 && count <= 7 && !thin.length;
     return {
       passed,
       feedback: passed
         ? 'The plan is complete.'
         : thin.length
-          ? `These sections have fewer than two facts, so they would look empty. Combine them with another section: ${thin.join(', ')}.`
+          ? `${THIN}, so they would look empty. Combine them with another section, and don't invent or repeat anything: ${thin.join(', ')}.`
           : `The plan has ${count} sections. Use 1 to 7.`,
       output: { result: plan },
     };
@@ -150,10 +148,17 @@ export async function runSiteStep(
   }));
   const missing = deliverables.filter((d) => !d.present);
   const invented = texts(verdict.invented_facts);
+  // After a change round the client may have asked for another language.
+  const language = languageProblem({
+    agreed: changes.length ? '' : scope.language,
+    marked: JSON.parse(files.find((f) => f.path === 'site.json')?.content ?? '{}').lang,
+    found: verdict.language,
+  });
   return {
-    passed: verdict.passed === true && !missing.length && !invented.length,
+    passed: verdict.passed === true && !missing.length && !invented.length && !language,
     feedback: [
       verdict.feedback,
+      language,
       ...missing.map((d) => `Missing deliverable: ${d.name}`),
       ...invented.map((f) => `Remove this invented fact: ${f}`),
     ].filter(Boolean).join('\n'),

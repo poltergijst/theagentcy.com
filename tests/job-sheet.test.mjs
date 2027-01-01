@@ -56,6 +56,16 @@ check('a stranger can not read it', (await client()('/api/chat?projectId=' + i))
   await control({ busyModel: 0 });
   const y = await e('/api/chat', { projectId: x.body.projectId, message: 'approve' });
   check('and for the check of the job sheet after it', y.status === 200 && y.body.sheet.quoteId, y);
+  check('the sheet names the page language', y.body.sheet.language === 'English', y.body.sheet);
+  await control({ backupDown: true });
+  const z = await e('/api/chat', { projectId: x.body.projectId, message: 'thanks' });
+  check('the first model is asked again when the backup is down', z.status === 200 && z.body.reply, z);
+  await control({ backupDown: false });
+}
+{
+  const e = client();
+  const x = await e('/api/chat', { message: 'approve nolanguage' });
+  check('without a page language there is no quote', x.status === 200 && !x.body.sheet.quoteId && /which language/.test(x.body.reply), x);
 }
 session.realIp = true;
 {

@@ -42,6 +42,8 @@ export const controls = {
   teams: ['test-team'],
   /** The larger Gemini model says that it is overloaded, for this many requests. */
   busyModel: 0,
+  /** The backup model is down. */
+  backupDown: false,
   /** One request that fails: 'netlify', 'refund' or for example 'PATCH projects'. */
   failNext: '',
   /** Saving a message that contains this text fails once. */

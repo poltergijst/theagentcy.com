@@ -1,11 +1,15 @@
 import Stripe from 'stripe';
 
-/** Server only. On a developer's computer only a test key is accepted, so that a test can never move real money. */
+/**
+ * Server only. Real money moves only on the real site: there only a live key is accepted, and everywhere else,
+ * such as in a preview on Vercel or a production build on a laptop, only a test key.
+ */
 export function getStripe() {
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error('STRIPE_SECRET_KEY is missing.');
-  if (process.env.NODE_ENV !== 'production' && !/^(sk|rk)_test_/.test(key)) {
-    throw new Error('STRIPE_SECRET_KEY is not a test key. Outside production, use one that starts with sk_test_.');
+  const wanted = process.env.VERCEL_ENV === 'production' ? 'live' : 'test';
+  if (!new RegExp(`^(sk|rk)_${wanted}_`).test(key)) {
+    throw new Error(`STRIPE_SECRET_KEY is the wrong kind of key. Here it has to start with sk_${wanted}_ or rk_${wanted}_.`);
   }
   return new Stripe(key);
 }

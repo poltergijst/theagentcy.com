@@ -7,7 +7,7 @@ import { MAX_MESSAGE_LENGTH, chatBlockedUntil } from '@/lib/chat-limits';
 import { PROMISES, SERVICES, isAvailable } from '@/lib/offer';
 import { authorizeProject, grantProjectAccess } from '@/lib/project-access';
 import { SITE_PROMPTS } from '@/lib/site/prompts';
-import { OPEN_STATUSES, agreedScope, closeQuote, texts, toSheet } from '@/lib/quote';
+import { OPEN_STATUSES, agreedScope, closeQuote, languageCode, texts, toSheet } from '@/lib/quote';
 import { readBody } from '@/lib/read-body';
 import { brokenLinks } from '@/lib/site/client-links';
 import { getStripe } from '@/lib/stripe';
@@ -145,6 +145,10 @@ async function handleChat(req: NextRequest) {
     scope = { ...scope, deliverables: fits };
     if (left.length) reply = `${reply}\n\nNot on the job sheet, because it isn't part of a landing page:\n${left.map((l) => `- ${l}`).join('\n')}`.trim();
     if (!fits.length) ready = false; // Nothing to accept yet.
+    if (!languageCode(scope.language)) {
+      ready = false;
+      reply = `${reply}\n\nIn which language should the page be? I need that to finish your job sheet.`.trim();
+    }
     // No rebuild can repair a link of the client, so ask for a working one before they pay.
     const broken = await brokenLinks([...fits, ...texts(scope.facts)].join('\n'));
     if (broken.length) {

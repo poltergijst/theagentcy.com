@@ -75,6 +75,12 @@ export function JobSheet({ sheet, projectId, onRefused, notice }: SheetProps & {
           <div className="text-sm">It should get people to</div>
           <div className="min-h-6 font-semibold break-words">{sheet.goal}</div>
         </div>
+        {sheet.language && (
+          <div className={`${ROW} ${quoteId ? "md:col-span-2" : ""}`}>
+            <div className="text-sm">Page language</div>
+            <div className="font-semibold">{sheet.language}</div>
+          </div>
+        )}
         {deliverables.length > 0 && list("You receive", deliverables)}
         {list("Always included", PROMISES.included)}
         {facts.length > 0 && list("Facts we use on the page. Check them.", facts)}

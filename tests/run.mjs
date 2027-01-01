@@ -132,7 +132,7 @@ async function runLane({ port, groups, dryRun }, work) {
 
   const env = { ...settings(appUrl, standInUrl), DRY_RUN_URL: dryUrl };
   const log = join(work, `${port}.log`);
-  const next = ['node_modules/next/dist/bin/next', 'dev', '-p'];
+  const next = ['node_modules/next/dist/bin/next', 'dev', '-H', 'localhost', '-p'];
   const appEnv = { ...env, NODE_OPTIONS: `--require "${join(TESTS, 'stand-ins/network.cjs')}"` };
   const openApp = async (dir, url, more) => {
     await copyApp(join(work, dir));

@@ -27,6 +27,7 @@ function salesAgent(prompt) {
       project_title: 'Bakery',
       deliverables: /withshop/.test(prompt) ? ['page', 'web shop'] : ['page'],
       facts,
+      language: /nolanguage/.test(prompt) ? 'the usual one' : 'en',
       // The app must ignore these: the price, and text that the client never sees.
       price_cents: 100,
       summary: 'HIDDENMARK',
@@ -85,7 +86,7 @@ function reply(prompt) {
   }
   if (prompt.includes('checking a finished landing page')) {
     const present = !prompt.includes('NEVERPASS') && count('checking a finished') > 1;
-    return json({ passed: true, deliverables: [{ number: 1, present }], invented_facts: [], feedback: 'fine' });
+    return json({ passed: true, language: 'en', deliverables: [{ number: 1, present }], invented_facts: [], feedback: 'fine' });
   }
   if (prompt.includes('asks for changes')) {
     const request = prompt.split('CLIENT REQUEST:')[1];
@@ -106,6 +107,9 @@ let wasDown = false;
 export function gemini(body, send, path) {
   if (controls.busyModel && !path.includes('flash-lite')) {
     controls.busyModel--;
+    return send(503, { error: { code: 503, message: 'high demand', status: 'UNAVAILABLE' } });
+  }
+  if (controls.backupDown && path.includes('flash-lite')) {
     return send(503, { error: { code: 503, message: 'high demand', status: 'UNAVAILABLE' } });
   }
   const prompt = JSON.parse(body).contents[0].parts[0].text;

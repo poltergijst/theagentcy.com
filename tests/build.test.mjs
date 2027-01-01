@@ -8,7 +8,7 @@ const d = await readState();
 check('the page is finished', d.db.projects[0].status === 'client_review', d.db);
 const t = d.db.agency_tasks;
 check('retries: plan 1, copy 1, check 1, build count reset', t.map(x => x.retry_count).join() === '1,1,0,1', t.map(x => x.retry_count));
-check('an almost empty section goes back to the planner', d.prompts.some(p => p.includes('planning a landing page') && p.includes('Combine them with another section: Almost empty.')));
+check('an almost empty section goes back to the planner', d.prompts.some(p => p.includes('planning a landing page') && p.includes('don\'t invent or repeat anything: Almost empty.')));
 const b = d.prompts.filter(p => p.includes('building a landing page'));
 check('developer sees plan, copy and files', b.every(p => p.includes('PLANMARK') && p.includes('COPYMARK') && p.includes('CURRENT FILES')));
 check('refusal explained', b[1].includes('app/page.tsx: you may not write') && b[1].includes('<script> is not allowed') && b[1].includes('style.css: this file is missing'), b[1].slice(-500));

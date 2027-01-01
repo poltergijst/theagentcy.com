@@ -24,6 +24,8 @@ export type Sheet = {
   audience: string;
   goal: string;
   deliverables: string[];
+  /** The language of the page in words, such as English. */
+  language: string;
   /** What the client told us and the page may use, so that they can correct it before paying. */
   facts: string[];
   /** Set once the sheet is complete. The client accepts exactly this quote. */
@@ -50,6 +52,17 @@ export function readEmail(value: unknown): string {
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 export const texts = (value: unknown) => (Array.isArray(value) ? value.map(text).filter(Boolean) : []);
 
+/** Empty when it isn't the code of a language that exists. */
+export function languageCode(value: unknown): string {
+  const code = text(value).toLowerCase();
+  return languageName(code) ? code : '';
+}
+
+function languageName(code: string): string {
+  if (!/^[a-z]{2}$/.test(code)) return '';
+  return new Intl.DisplayNames('en', { type: 'language', fallback: 'none' }).of(code) ?? '';
+}
+
 /** Only what the client can read on the sheet. The sales agent may write more, and nobody agreed to that. */
 export function agreedScope(scope: Record<string, unknown> | null) {
   return {
@@ -58,6 +71,7 @@ export function agreedScope(scope: Record<string, unknown> | null) {
     goal: text(scope?.goal),
     deliverables: texts(scope?.deliverables),
     facts: texts(scope?.facts),
+    language: languageCode(scope?.language),
   };
 }
 
@@ -67,6 +81,7 @@ export function toSheet(scope: Record<string, unknown> | null, status: string, p
   return {
     job,
     ...agreed,
+    language: languageName(agreed.language),
     quoteId: quoted ? text(scope?.quote_id) || null : null,
     priceCents: quoted ? (priceCents ?? 0) : 0,
     currency: CURRENCY,

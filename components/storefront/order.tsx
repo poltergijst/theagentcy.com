@@ -21,6 +21,7 @@ const STARTERS = [
 const EMPTY: Sheet = {
   job: "",
   audience: "",
+  language: "",
   goal: "",
   deliverables: [],
   facts: [],

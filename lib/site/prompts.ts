@@ -103,10 +103,11 @@ Task:
 - List every claim on the page that the scope doesn't support, including details about how the business works that the client didn't give.
 - When there are CLIENT CHANGES, check that every one of them is done. Facts the client gives there count as supported, and they replace the approved copy.
 - Check that the approved copy is used where the client didn't change it, and the page works on a phone and with a keyboard.
-- Check that the page is in the page language from the scope.
+- Read in which language the visible text is, whatever site.json says. Names and quotes don't count.
 Output strictly valid JSON:
 {
   "passed": boolean,
+  "language": "two letter code of the language of the visible text",
   "deliverables": [{ "number": 1, "present": boolean, "note": "string" }],
   "invented_facts": ["string"],
   "feedback": "what to change, or a short sign-off"
